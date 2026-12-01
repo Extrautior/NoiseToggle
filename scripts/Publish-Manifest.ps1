@@ -469,7 +469,7 @@ function Invoke-VerifyClipStudioBundle {
         }
     }
 
-    Invoke-ReleaseTool @('verify', '--manifest', $manifestPath, '--sig', $signaturePath, '--public-key', $ClipStudioPublicKey)
+    Invoke-ReleaseTool @('verify', '--manifest', $manifestPath, '--sig', $signaturePath, '--public-key', $ClipStudioPublicKey) | ForEach-Object { Write-Host $_ }
 
     try {
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
