@@ -1,0 +1,82 @@
+{
+  "revision": "f85298484a657b50b85218890cf20b87fab2d153",
+  "referenceAssembly": "NoiseToggle",
+  "verificationHost": ".NET 10.0.13",
+  "normalization": [
+    {
+      "input": "C:abc",
+      "output": "abc.exe"
+    },
+    {
+      "input": "name:stream",
+      "output": "name:stream.exe"
+    },
+    {
+      "input": "a:b:c",
+      "output": "b:c.exe"
+    },
+    {
+      "input": "foo:bar.exe",
+      "output": "foo:bar.exe"
+    },
+    {
+      "input": "\\\\server\\share",
+      "output": ".exe"
+    },
+    {
+      "input": "\\\\?\\UNC\\server\\share",
+      "output": ".exe"
+    },
+    {
+      "input": "file.ext:$DATA",
+      "output": "file.ext:$DATA.exe"
+    }
+  ],
+  "ordinalIgnoreCase": [
+    {
+      "left": "ß",
+      "right": "ss",
+      "equal": false
+    },
+    {
+      "left": "ß",
+      "right": "ẞ",
+      "equal": false
+    },
+    {
+      "left": "ı",
+      "right": "I",
+      "equal": false
+    },
+    {
+      "left": "ſ",
+      "right": "s",
+      "equal": false
+    },
+    {
+      "left": "σ",
+      "right": "ς",
+      "equal": true
+    },
+    {
+      "left": "K",
+      "right": "K",
+      "equal": false
+    },
+    {
+      "left": "ø",
+      "right": "Ø",
+      "equal": true
+    },
+    {
+      "left": "ﬀ",
+      "right": "FF",
+      "equal": false
+    },
+    {
+      "left": "\uD801\uDC28",
+      "right": "\uD801\uDC00",
+      "equal": true
+    }
+  ]
+}

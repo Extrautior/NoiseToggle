@@ -1,0 +1,2 @@
+crates/noisetoggle-integrations/src/discord_payloads/*.js -text
+crates/noisetoggle-integrations/src/broadcast_payload/*.js -text

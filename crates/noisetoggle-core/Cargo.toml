@@ -1,0 +1,12 @@
+[package]
+name = "noisetoggle-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+noisetoggle-config = { path = "../noisetoggle-config" }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }

@@ -1,123 +1,146 @@
 # NoiseToggle
 
-NoiseToggle is a lightweight Windows tray app for switching microphone noise suppression between NVIDIA Broadcast and Discord Krisp. It supports both the standalone NVIDIA Broadcast app and the NVIDIA Broadcast integration in Corsair iCUE.
+NoiseToggle is a lightweight Windows tray utility for switching microphone noise suppression between NVIDIA Broadcast and Discord Krisp. It can apply saved rules automatically when games or selected applications run, control Corsair iCUE noise removal, and drive Elgato Wave Link channels from a media wheel with an optional floating HUD.
 
-Broadcast mode selects **None** in Discord's Noise Suppression setting. Krisp mode selects **Krisp**. Game rules restore the Discord mode that was active before the game started, including **Standard**.
+Version 1.0.0 is a native Rust rewrite of the previous .NET application (v0.1.19). It preserves the existing settings, integrations, tray behavior and Wave Link HUD, while removing the .NET runtime requirement.
+
+| Tray menu | Settings |
+|---|---|
+| ![NoiseToggle tray menu](docs/screenshots/tray-menu.png) | ![General settings](docs/screenshots/settings-general.png) |
+| ![App rules](docs/screenshots/settings-app-rules.png) | ![Wave Link settings](docs/screenshots/settings-wave-link.png) |
+| ![Integrations](docs/screenshots/settings-integrations.png) | ![Updates](docs/screenshots/settings-updates.png) |
+
+## What it does
+
+NoiseToggle keeps a single "audio mode" for your microphone and lets you change it instantly:
+
+- **Broadcast mode** selects **None** in Discord's noise suppression and relies on NVIDIA Broadcast noise removal.
+- **Krisp mode** selects **Krisp** in Discord and turns Broadcast noise removal off.
+- **App and game rules** apply a saved mode when a matching process starts and restore the exact previous state when it exits — including the Discord suppression mode that was active before the game started (None, Krisp or Standard).
+
+You can switch with a global hotkey (single-key hotkeys are supported), from the tray menu, or automatically through app rules.
 
 ## Features
 
-- Tray app with manual toggle and mode status
-- Global hotkey, including single-key hotkeys
-- Optional Start with Windows setting
-- Discord/Vencord bridge installer from the tray menu
-- NVIDIA Broadcast bridge installer and restore action from the tray menu
-- Per-game auto switching with installed-game scan and running-process picker
-- Exact pre-game Broadcast and Krisp state restoration when the game exits
-- Integrated AJAZZ/media-wheel control for active Wave Link channels with a topmost translucent HUD
-- Wave Link wheel, display, opacity, volume-step, active-channel, and HUD timing settings in the main control panel
-- Optional focused-app follow mode prefers the focused app when its Windows audio session is producing audio, including audio from child processes. Otherwise it picks an active Wave Link channel
-- Windows 11-style dark settings interface with sidebar navigation and animated controls
-- Dark Windows 11 tray menu and a refreshed multi-resolution audio-toggle app icon
-- Settings stored in `%APPDATA%\NoiseToggle\settings.json`
+- Tray application with the current mode, readiness and manual toggle.
+- Global hotkey, including modifier-free single-key shortcuts.
+- Per-game and per-application automatic switching, with installed-game scanning and a running-process picker.
+- Exact restore of the pre-game Broadcast and Discord state when the game exits.
+- NVIDIA Broadcast control through its local bridge, including an installer and restore action from the tray menu.
+- Corsair iCUE noise removal through the local Automation SDK (for example an HS80 MAX Wireless headset).
+- Discord and Vencord bridge installation from the tray menu, with BetterDiscord support through `NoiseToggleBridge.plugin.js`.
+- Elgato Wave Link wheel control for the active channel, with a topmost translucent HUD.
+- Wave Link wheel, display, opacity, volume-step, active-channel and HUD timing settings.
+- Optional focused-application follow mode that prefers an app that is actually producing audio.
+- Dark Windows 11-style settings with sidebar navigation.
+- Optional [NoiseToggle Clip Studio](https://github.com/Extrautior/ClipStudio) installation from the combined installer.
+- Automatic updates with a signed update manifest.
 
-## Current compatibility
+## Requirements
 
-NoiseToggle v0.1.19 adds Corsair iCUE support, tested on iCUE `5.52.93` with an HS80 MAX Wireless headset. The standalone microphone-control bridges were previously verified with:
+- Windows 10 or Windows 11, x64.
+- For Broadcast mode: NVIDIA Broadcast installed and running, or a supported Corsair iCUE setup with the Automation SDK enabled.
+- For Discord control: Discord with BetterDiscord or Vencord patch support.
+- For Wave Link control: Elgato Wave Link running locally with a `Personal Mix`.
+- No .NET runtime is required. Clip Studio, if installed, downloads its own media tools on first use.
 
-- NVIDIA Broadcast `2.2.0.10298`
-- Discord Stable `1.0.9241`
-- Vencord patcher commit `e8415d7`
+## Installation
 
-The bridge protocols use an authenticated random token, bind only to `127.0.0.1`, and verify the live effect state after every change.
-
-The Corsair HS80 MAX USB receiver's volume wheel can control Wave Link. With **Capture media wheel** enabled, NoiseToggle restores the headset's Windows volume during wheel use. On Windows 11, NoiseToggle keeps the Explorer volume flyout transparent while headset wheel capture is active, so it cannot flash between turns. Turning capture off restores the flyout. Windows still applies the hardware step before NoiseToggle restores the level. To browse channels, press the keyboard's media mute key, turn the wheel, then press mute again to adjust the selected channel.
-
-Wave Link wheel control requires Elgato Wave Link to be running locally with a `Personal Mix`. It communicates only with Wave Link's local service and can be disabled independently in NoiseToggle settings.
-NoiseToggle discovers Wave Link's dynamic local WebSocket port, retries the connection after startup, and reconnects automatically if Wave Link is restarted.
-It refreshes Wave Link channel state every five seconds so newly created, renamed, or removed channels are picked up without restarting NoiseToggle.
-Temporary Wave Link response delays are tolerated without dropping wheel control. Genuine disconnects reconnect quietly with backoff instead of repeatedly opening the HUD.
-HUD display selection uses the current Windows screen order rather than unstable `DISPLAY1`/`DISPLAY2` device names, so it continues to work after GPU driver reinstalls renumber the monitors.
-
-The Broadcast bridge sends NVIDIA's scalar effect strength instead of feeding
-the full settings object back into the gateway. It rejects malformed or
-zero-strength enabled states rather than treating a visual toggle as proof that
-native audio processing changed.
-
-When enabling NVIDIA Broadcast noise removal, NoiseToggle verifies the live
-effect state after the change. If Broadcast is running but its audio pipeline
-does not actually enable the effect, NoiseToggle restarts Broadcast hidden,
-waits for the private bridge to return, and retries once before reporting a
-failure.
-
-## Install
-
-Download `NoiseToggleSetup.exe` from the [latest GitHub release](https://github.com/Extrautior/NoiseToggle/releases/latest) and run it. Run the installer over an existing NoiseToggle installation to upgrade and retain your settings.
-
-The installer places the app under:
+Download `NoiseToggle-1.0.0-x64-Setup.exe` from the [latest release](https://github.com/Extrautior/NoiseToggle/releases/latest) and run it. The installer is per-user and does not request elevation. It installs to:
 
 ```text
 %LOCALAPPDATA%\Programs\NoiseToggle
 ```
 
-It also creates a Start Menu shortcut and starts the tray app after install.
+It creates a Start Menu shortcut and starts the tray application. Running the installer over an existing installation upgrades it and keeps your settings.
 
-## Bridge Notes
+The combined installer also offers **NoiseToggle Clip Studio**, the optional gameplay clip editor, as a checkbox that is selected by default on a fresh installation. Clip Studio is installed exactly as its own [standalone installer](https://github.com/Extrautior/ClipStudio/releases/latest) would install it: into its own folder, with its own uninstall entry and its own automatic updates. Uncheck it to install the audio utility only, or use `NoiseToggle-1.0.0-x64-Update.exe`, which contains NoiseToggle alone.
 
-### Corsair iCUE noise removal
+- If Clip Studio is already installed in the same or a newer version, the installer leaves it alone and never downgrades it.
+- Upgrading NoiseToggle remembers whether you chose to install Clip Studio.
+- Uninstalling NoiseToggle does not remove Clip Studio or its data, and uninstalling Clip Studio does not affect NoiseToggle.
+- Installations created by the earlier combined installer, which placed Clip Studio inside the NoiseToggle folder, are migrated to the standalone layout. The media tools that were already there are reused when their checksums match the pinned builds.
 
-For a compatible Corsair headset, enable **Use iCUE for NVIDIA noise removal**
-in the NoiseToggle tray menu. Keep iCUE running and its SDK enabled. Select
-**Noise Removal** as the only NVIDIA Broadcast effect in iCUE. The hotkey and
-game rules use iCUE's local Automation SDK while iCUE is in the tray. NoiseToggle
-uses the tray status and log for switch results in this mode.
+### Windows SmartScreen
 
-Tested on iCUE 5.52.93 with one HS80 MAX Wireless headset. This option requires
-one NVIDIA Broadcast-compatible audio device and a matching Automation SDK
-interface. The standalone NVIDIA Broadcast bridge is only used when the iCUE
-option is off.
+The Windows binaries are not Authenticode-signed. Windows SmartScreen may show an "Unknown publisher" warning on first run. Verify the download against the `SHA256SUMS.txt` asset published with the release if you want to confirm integrity.
 
-Discord control requires BetterDiscord or Vencord patch support. If Discord or Vencord is reinstalled later, use the tray menu action:
+## Usage
 
-```text
-Install Discord/Vencord bridge
-```
+### Hotkey and tray
 
-If you use Vencord, [VencordAutoRepair](https://github.com/Extrautior/VencordAutoRepair) can also keep the NoiseToggle Vencord bridge repaired automatically after Discord/Vencord reinstalls or updates.
+The default switching hotkey can be changed in **Settings → General**. The tray menu shows the current mode, opens settings, launches Clip Studio, and exposes bridge maintenance actions.
 
-NVIDIA Broadcast direct control requires patching the local NVIDIA Broadcast app. Use:
+### App and game rules
 
-```text
-Install NVIDIA Broadcast bridge
-```
+Open **Settings → App Rules** to add an executable, choose the mode it should apply, and optionally pick from the installed-game scan or the running-process list. When the process starts, NoiseToggle applies the rule and records the current Broadcast and Discord state. When it exits, NoiseToggle restores that state exactly.
 
-The bridge installer is fully self-contained. It edits NVIDIA Broadcast's Electron archive natively in .NET and does not require Node.js, npm, PowerShell, or any downloaded tooling.
+### NVIDIA Broadcast
 
-This modifies only the local install. Before patching, NoiseToggle preserves a clean backup named for the installed Broadcast version, for example:
+Use **Install NVIDIA Broadcast bridge** from the tray menu. The bridge modifies only the local Broadcast installation and keeps a clean backup named for the installed Broadcast version. **Restore NVIDIA Broadcast backup** removes the patch. The installer validates the Broadcast version, archive layout, generated bridge block and SHA-256 integrity before replacing the archive.
 
-```text
-app.asar.noisetoggle-clean-2.2.0.10298
-```
+### Corsair iCUE
 
-The native installer validates the NVIDIA version, archive layout, generated bridge block, and SHA-256 integrity metadata before replacing the live archive. It refuses to replace a clean backup with a different or already patched archive. To undo the patch, use:
+For a compatible Corsair headset, enable **Use iCUE for NVIDIA noise removal** in the tray menu. Keep iCUE running with its SDK enabled and select **Noise Removal** as the only NVIDIA Broadcast effect in iCUE. The hotkey and app rules then use iCUE's local Automation SDK.
 
-```text
-Restore NVIDIA Broadcast backup
-```
+### Discord and Vencord
 
-The Broadcast bridge reads and changes the live microphone noise-removal effect through NVIDIA Broadcast's current internal gateway. A saved configuration value alone is never reported as success. If the bridge is unavailable, NoiseToggle can still fall back to UI automation.
+Use **Install Discord/Vencord bridge** from the tray menu. The bridge normalizes outdated NoiseToggle blocks and inserts the current one. If Discord or Vencord is reinstalled, run the action again. [VencordAutoRepair](https://github.com/Extrautior/VencordAutoRepair) can keep the Vencord bridge repaired automatically.
 
-The Vencord bridge removes outdated NoiseToggle blocks before inserting one current block. BetterDiscord remains supported through `NoiseToggleBridge.plugin.js`.
+### Wave Link and HUD
 
-## Build
+Wave Link wheel control communicates only with the local Wave Link service. It discovers the service's WebSocket port, reconnects after restarts, and refreshes channel state periodically. On Windows 11 the Explorer volume flyout is kept transparent while headset wheel capture is active. Configure the display, opacity, volume step, active channel and HUD timing under **Settings → Wave Link**.
 
-Requires the .NET 9 SDK on Windows.
+## Automatic updates
+
+NoiseToggle checks for updates about 60 seconds after startup when the last successful check is more than 20 hours old, then every 24 hours while running. You can also check manually from **Settings → Updates**.
+
+Updates are safe by construction:
+
+- Metadata is fetched over HTTPS only, with no tokens.
+- Each release is described by `update-manifest.json` and an Ed25519 `update-manifest.json.sig`. The app verifies the signature with a public key embedded in the binary before parsing the manifest.
+- The manifest must name NoiseToggle's app id and repository, the matching version and x64 architecture. Equal or lower versions are never installed (downgrade protection).
+- The update package is downloaded over HTTPS from a restricted set of GitHub hosts, its size and SHA-256 are checked while streaming, and the hash is checked again immediately before launch.
+- You can disable automatic checking or automatic downloading, or set updates to "ask first".
+
+## Configuration and data locations
+
+| Data | Location |
+|---|---|
+| Settings | `%APPDATA%\NoiseToggle\settings.json` |
+| UI state (window/panel state) | `%APPDATA%\NoiseToggle\ui_state.json` |
+| Log | `%APPDATA%\NoiseToggle\NoiseToggle.log` |
+| Clip Studio data (if installed) | `%LOCALAPPDATA%\NoiseToggle\ClipStudio` |
+
+Settings use the same schema as the previous .NET releases, so an upgrade keeps your modes, hotkey, app rules and Wave Link preferences.
+
+## Troubleshooting
+
+- **The hotkey does nothing.** Check that another application has not registered the same hotkey, and that NoiseToggle is running in the notification area.
+- **Broadcast mode reports a failure.** Confirm NVIDIA Broadcast is running, then run **Install NVIDIA Broadcast bridge** again. If Broadcast is running but its audio pipeline does not enable the effect, NoiseToggle restarts it hidden once and retries.
+- **Discord mode does not change.** Discord control requires BetterDiscord or Vencord. Re-run **Install Discord/Vencord bridge** after any Discord update.
+- **iCUE mode is unavailable.** Keep iCUE running in the tray with its SDK enabled and confirm the headset exposes Noise Removal.
+- **Wave Link is not detected.** Start Wave Link, confirm a `Personal Mix` exists, and try the reconnect action. NoiseToggle retries with backoff instead of repeatedly opening the HUD.
+- **SmartScreen warns about the installer.** The binaries are unsigned; verify `SHA256SUMS.txt` from the release.
+- **Something else.** Check `%APPDATA%\NoiseToggle\NoiseToggle.log`.
+
+## Building from source
+
+Requirements:
+
+- Windows 10/11 x64.
+- A recent stable Rust toolchain (edition 2024).
+- The Windows SDK (for the Win32 bindings).
 
 ```powershell
-.\build-installer.ps1
+cargo build --release --bin NoiseToggle
+cargo test --workspace
 ```
 
-The installer is written to:
+The executable is written to `target\release\NoiseToggle.exe`. Release installers are built by GitHub Actions from a version tag; see [docs/RELEASING.md](docs/RELEASING.md).
 
-```text
-publish\NoiseToggleSetup.exe
-```
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

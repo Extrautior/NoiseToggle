@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to NoiseToggle are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-12-01
+
+The first native Rust release. NoiseToggle 1.0.0 replaces the .NET application (last released as 0.1.19) while preserving its settings, integrations and observable behavior.
+
+### Added
+
+- Native Rust implementation with no .NET runtime requirement.
+- Combined installer with an optional **NoiseToggle Clip Studio** component, plus a NoiseToggle-only installer/update package.
+- Automatic updates: HTTPS metadata, an Ed25519-signed manifest verified with an embedded public key, SHA-256 verification, and downgrade protection.
+- Signed release manifests and `SHA256SUMS.txt` release assets.
+- Per-user installation without elevation, with staged install, backup, post-install verification and rollback.
+
+### Preserved from 0.1.19
+
+- NVIDIA Broadcast and Discord Krisp mode switching.
+- Global hotkey support, including single-key hotkeys.
+- Per-game and per-application automatic rules with exact pre-game state restore.
+- NVIDIA Broadcast bridge install/restore.
+- Corsair iCUE noise removal through the local Automation SDK.
+- Discord/Vencord bridge installation and BetterDiscord plugin support.
+- Elgato Wave Link wheel control and the floating HUD.
+- The existing settings schema, startup registration and tray layout.
+
+### Notes
+
+- Noise suppression is provided by NVIDIA Broadcast, Discord Krisp, or Corsair iCUE. AMD Noise Suppression is not supported.
+- Windows binaries are not Authenticode-signed; SmartScreen may warn on first run.

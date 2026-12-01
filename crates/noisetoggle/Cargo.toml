@@ -1,0 +1,37 @@
+[package]
+name = "noisetoggle"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "NoiseToggle"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+app-update = { path = "../app-update" }
+semver = "1"
+noisetoggle-config = { path = "../noisetoggle-config" }
+noisetoggle-core = { path = "../noisetoggle-core" }
+noisetoggle-platform = { path = "../noisetoggle-platform" }
+noisetoggle-integrations = { path = "../noisetoggle-integrations" }
+noisetoggle-presentation = { path = "../noisetoggle-presentation" }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+rust_decimal = "1"
+notify = "8.2"
+serde_json.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }

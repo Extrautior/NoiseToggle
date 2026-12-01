@@ -1,0 +1,194 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release or re-run, for example v1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and sign
+    runs-on: windows-2025
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Use a long-path temp directory
+        # The default TEMP on Windows runners is an 8.3 short path (RUNNER~1)
+        # that the path-identity tests do not expect.
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Check out tagged commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      - name: Verify tag and workspace version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = [string](& ./scripts/Publish-Manifest.ps1 -Action ValidateTag -Tag $env:RELEASE_TAG)
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`n", (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "Releasing $env:RELEASE_TAG (workspace version $version)"
+
+      - name: Install pinned toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy --target x86_64-pc-windows-msvc
+          rustup show
+
+      - name: Build release tool
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --locked -p release-tool
+
+      - name: Verify pinned Clip Studio bundle
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = [string](& ./scripts/Publish-Manifest.ps1 -Action VerifyClipStudioBundle -BundleJson packaging/clip-studio-bundle.json -WorkDirectory "$env:RUNNER_TEMP/clip-studio-bundle" -ReleaseTool ./target/release/release-tool.exe -ClipStudioPublicKey "oehoMRtbX4pmih/1vlKoz5KhGom3euiAxKyZBCrzdFI=")
+          if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Verified Clip Studio setup not found: $setup" }
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "CLIP_STUDIO_SETUP=$setup`n", (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Run workspace tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --workspace --locked
+
+      - name: Build release artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/Build-Release.ps1 -Version $env:VERSION -OutputDirectory dist -ClipStudioSetup $env:CLIP_STUDIO_SETUP
+
+      - name: Generate, sign and verify update manifest
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/Publish-Manifest.ps1 -Action Prepare -Version $env:VERSION -DistDirectory dist -ReleaseTool ./target/release/release-tool.exe -BundleJson packaging/clip-studio-bundle.json
+
+      - name: Extract release notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/Publish-Manifest.ps1 -Action ExtractNotes -Version $env:VERSION -Changelog CHANGELOG.md -NotesFile notes.md
+
+      - name: Upload build output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-dist
+          path: |
+            dist/
+            notes.md
+            scripts/Publish-Manifest.ps1
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Download build output
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-dist
+          path: .
+
+      - name: Create draft release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $draft = & gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if (([string]$draft).Trim() -ne 'true') { throw "Release $tag is already published; refusing to overwrite it." }
+            & gh release delete $tag --yes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $version = (Get-Content -LiteralPath ./dist/update-manifest.json -Raw | ConvertFrom-Json).version
+          $title = "NoiseToggle $version"
+          if ((Get-Item -LiteralPath ./notes.md).Length -gt 0) {
+            & gh release create $tag --draft --verify-tag --title $title --notes-file ./notes.md
+          }
+          else {
+            & gh release create $tag --draft --verify-tag --title $title --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Append bundled Clip Studio notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $body = @(& gh release view $env:RELEASE_TAG --json body --jq .body)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [System.IO.File]::WriteAllLines(
+            (Join-Path (Get-Location) 'release-body.md'),
+            [string[]]$body,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          ./scripts/Publish-Manifest.ps1 -Action AppendBundleNotes -NotesFile ./release-body.md -BundledInfoFile ./dist/bundled-clip-studio.txt
+          & gh release edit $env:RELEASE_TAG --notes-file ./release-body.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload release assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @(Get-Content -LiteralPath ./dist/assets.txt | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
+          if ($assets.Count -eq 0) { throw 'dist/assets.txt lists no release assets.' }
+          & gh release upload $env:RELEASE_TAG @assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify uploaded asset names
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = @(& gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [System.IO.File]::WriteAllLines(
+            (Join-Path (Get-Location) 'actual-assets.txt'),
+            [string[]]$names,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          ./scripts/Publish-Manifest.ps1 -Action VerifyAssets -ExpectedAssetsFile ./dist/expected-assets.txt -ActualAssetsFile ./actual-assets.txt
+
+      - name: Publish release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & gh release edit $env:RELEASE_TAG --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
