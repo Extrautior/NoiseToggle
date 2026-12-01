@@ -456,6 +456,34 @@ fn candidate_settings_capture_96_dpi() {
         );
     }
 
+    // The sidebar is outside the page windows: every capture must show the
+    // second navigation row ("App rules") with rendered text pixels. A partial
+    // repaint/erase that clears this row must not slip through again.
+    for page in [
+        "General",
+        "App rules",
+        "Wave Link",
+        "Integrations",
+        "Updates",
+    ] {
+        let nav = evidence
+            .controls
+            .iter()
+            .find(|control| control.page == page && control.id == 3002)
+            .unwrap_or_else(|| panic!("the {page:?} capture lost the App rules nav row"));
+        assert_eq!(nav.class, "BUTTON");
+        assert_eq!(nav.text, "App rules");
+        assert!(nav.visible, "the App rules nav row is not visible");
+        assert!(
+            nav.unique_colors >= 2,
+            "the App rules nav row is blank in the {page:?} capture"
+        );
+        assert!(
+            nav.dominant_pixels < (nav.bounds.width * nav.bounds.height) as usize,
+            "the App rules nav row has no rendered text pixels in the {page:?} capture"
+        );
+    }
+
     if let Ok(target) = std::env::var(UPDATES_CAPTURE_PATH) {
         let updates = evidence
             .captures

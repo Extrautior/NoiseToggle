@@ -15,14 +15,16 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWLP_ID, GetParent, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SetWindowLongPtrW, ShowWindow,
+    GWLP_ID, GetParent, GetWindowLongPtrW, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SetWindowLongPtrW,
+    ShowWindow,
 };
 use windows::core::PCWSTR;
 
 use crate::settings_controls::{ControlId, ID_CARD_STATIC, SettingsControls, set_text};
 use crate::settings_general::rect;
 use crate::settings_updates::{
-    REPOSITORY_URL, UpdateActions, UpdateInstallMode, UpdatePageState, UpdatePreferences,
+    REPOSITORY_URL, RenderCache, UpdateActions, UpdateInstallMode, UpdatePageState,
+    UpdatePreferences,
 };
 
 pub(crate) use crate::settings_updates::CARDS;
@@ -61,6 +63,11 @@ fn show(hwnd: HWND, visible: bool) {
 
 fn set_status_colour(hwnd: HWND, id: ControlId) {
     unsafe {
+        // The id selects the label colour via WM_CTLCOLORSTATIC. Only change
+        // (and erase-repaint) the label when the semantic id actually changed.
+        if GetWindowLongPtrW(hwnd, GWLP_ID) == id as isize {
+            return;
+        }
         SetWindowLongPtrW(hwnd, GWLP_ID, id as isize);
         let _ = InvalidateRect(Some(hwnd), None, true);
     }
@@ -98,6 +105,7 @@ pub struct UpdatesPage {
     view_release: HWND,
     release_url: Option<String>,
     pending_install: bool,
+    rendered: RenderCache,
 }
 
 impl UpdatesPage {
@@ -229,6 +237,7 @@ impl UpdatesPage {
             view_release,
             release_url: None,
             pending_install: false,
+            rendered: RenderCache::default(),
         };
         page.refresh_status();
         page
@@ -323,6 +332,12 @@ impl UpdatesPage {
             if !crate::settings_dialog::has_unapplied_changes(root) {
                 self.pending_install = false;
             }
+        }
+        // The dialog refreshes after every WM_APP wake-up, including the wave
+        // HUD stream (~100 ms). Writing the same text back or re-invalidating
+        // an unchanged control makes the whole page flicker; skip it.
+        if !self.rendered.should_render(&status, self.pending_install) {
+            return;
         }
 
         set_text(

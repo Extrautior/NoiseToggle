@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "app-update",
  "noisetoggle-config",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle-config"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "serde",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "noisetoggle-config",
  "tokio",
@@ -813,7 +813,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle-installer"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "noisetoggle-platform",
  "sha2",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle-integrations"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "futures-util",
  "noisetoggle-config",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle-platform"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "noisetoggle-config",
  "serde_json",
@@ -851,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "noisetoggle-presentation"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "noisetoggle-config",
  "noisetoggle-core",

@@ -134,6 +134,40 @@ pub struct UpdatesStatus {
     pub preferences: UpdatePreferences,
 }
 
+/// Remembers the snapshot the Updates page last rendered.
+///
+/// The settings dialog refreshes its pages after every `WM_APP` wake-up, and
+/// the wave HUD stream posts one roughly every 100 ms while Wave Link is
+/// connected. Rewriting `SetWindowText`/`BM_SETCHECK` or invalidating controls
+/// for an unchanged snapshot made the page repaint continuously (a visible
+/// flicker), so the page now renders only when this comparison reports a
+/// change.
+#[derive(Default, Debug)]
+pub struct RenderCache {
+    last: Option<(UpdatesStatus, bool)>,
+}
+
+impl RenderCache {
+    /// `true` when the page must rewrite its controls, remembering `status`
+    /// and `pending_install` for the next comparison. An unchanged snapshot
+    /// never allocates.
+    pub fn should_render(&mut self, status: &UpdatesStatus, pending_install: bool) -> bool {
+        if let Some((cached, cached_pending)) = &self.last
+            && *cached_pending == pending_install
+            && cached == status
+        {
+            return false;
+        }
+        self.last = Some((status.clone(), pending_install));
+        true
+    }
+
+    /// Forgets the rendered snapshot (the next refresh renders unconditionally).
+    pub fn invalidate(&mut self) {
+        self.last = None;
+    }
+}
+
 impl Default for UpdatesStatus {
     fn default() -> Self {
         Self {
@@ -451,5 +485,51 @@ mod tests {
             UpdateInstallMode::from_index(99),
             UpdateInstallMode::Automatic
         );
+    }
+
+    #[test]
+    fn an_unchanged_snapshot_renders_once() {
+        // The dialog refreshes on every WM_APP wake-up (the wave HUD posts one
+        // about every 100 ms); an unchanged snapshot must not rewrite controls.
+        let status = UpdatesStatus::default();
+        let mut cache = RenderCache::default();
+        assert!(
+            cache.should_render(&status, false),
+            "the first refresh renders"
+        );
+        for _ in 0..100 {
+            assert!(
+                !cache.should_render(&status, false),
+                "an identical snapshot must not repaint the page"
+            );
+        }
+    }
+
+    #[test]
+    fn state_preference_and_pending_changes_render_once() {
+        let base = UpdatesStatus::default();
+        let mut cache = RenderCache::default();
+        assert!(cache.should_render(&base, false));
+        assert!(!cache.should_render(&base, false));
+
+        let mut changed_state = base.clone();
+        changed_state.state = UpdatePageState::UpToDate {
+            checked_at: "2026-12-01T12:34:56Z".to_owned(),
+        };
+        assert!(cache.should_render(&changed_state, false));
+        assert!(!cache.should_render(&changed_state, false));
+
+        let mut changed_preferences = changed_state.clone();
+        changed_preferences.preferences.auto_check = false;
+        assert!(cache.should_render(&changed_preferences, false));
+        assert!(!cache.should_render(&changed_preferences, false));
+
+        assert!(cache.should_render(&changed_preferences, true));
+        assert!(!cache.should_render(&changed_preferences, true));
+        assert!(!cache.should_render(&changed_preferences, true));
+
+        // An explicit invalidation forces the next refresh to render.
+        cache.invalidate();
+        assert!(cache.should_render(&changed_preferences, true));
     }
 }

@@ -2,6 +2,12 @@
 
 All notable changes to NoiseToggle are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-01
+
+### Fixed
+
+- The Settings window no longer flickers while the Updates page is open and Wave Link activity is reported. The Updates page now redraws only when the update status or preferences actually change, which also keeps the "App rules" sidebar label from disappearing during the flicker and restores near-zero CPU use while Settings is open.
+
 ## [1.0.0] - 2026-12-01
 
 The first native Rust release. NoiseToggle 1.0.0 replaces the .NET application (last released as 0.1.19) while preserving its settings, integrations and observable behavior.
