@@ -156,6 +156,31 @@ impl MediaWheelHook {
         }
     }
 
+    /// Moves this hook to the front of the low-level keyboard hook chain.
+    ///
+    /// Windows calls WH_KEYBOARD_LL hooks newest first. A hook installed later
+    /// by another program (a game or overlay) that returns without calling
+    /// `CallNextHookEx` hides every key from older hooks while the key itself
+    /// still reaches Windows: the volume keys then change the Windows volume
+    /// and NoiseToggle never sees them (observed with RDR2). Re-installing
+    /// makes this hook the newest again. The new hook is installed before the
+    /// old one is removed, on this thread and without pumping messages in
+    /// between, so no key is missed or seen twice. Callback and capture state
+    /// are kept. On failure the existing hook stays in place.
+    pub fn move_to_front(&mut self) -> Result<()> {
+        let module = unsafe { GetModuleHandleW(None) }?;
+        let fresh = unsafe {
+            SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(hook_proc),
+                Some(HINSTANCE(module.0)),
+                0,
+            )
+        }?;
+        let old = std::mem::replace(&mut self.hook, fresh);
+        unsafe { UnhookWindowsHookEx(old) }
+    }
+
     pub fn capture(&self) -> bool {
         CAPTURE.with(Cell::get)
     }

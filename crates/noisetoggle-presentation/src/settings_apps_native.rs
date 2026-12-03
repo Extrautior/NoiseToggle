@@ -6,7 +6,7 @@ pub(crate) use crate::settings_apps::{CARDS, DIVIDERS};
 use crate::settings_controls::{ControlId, SettingsControls, get_text, set_text};
 use crate::settings_general::{Rect, palette, scale};
 use crate::settings_list_paint;
-use noisetoggle_config::{GameRule, ordinal_ignore_case_eq};
+use noisetoggle_config::{GameRule, WaveLinkSettings, ordinal_ignore_case_eq};
 use noisetoggle_core::settings_draft::{RULE_ACTION_LABELS, SettingsDraft};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -50,6 +50,11 @@ pub trait AppActions {
         shift: bool,
         win: bool,
     ) -> Result<String, String>;
+
+    /// Shows the real Wave Link HUD with the settings currently being edited.
+    /// This preview must not apply or persist anything; hosts that cannot
+    /// preview inherit this no-op.
+    fn preview_hud(&self, _draft: &WaveLinkSettings) {}
 }
 
 pub struct AppsPage {

@@ -48,7 +48,7 @@ Segoe UI Variable Text, falling back to Segoe UI. Sizes: 20 semibold page titles
 
 ## Do's and Don'ts
 
-- The floating Wave Link HUD keeps its own paint, text, resources and timing. Do not restyle it.
+- The floating Wave Link HUD keeps its own paint, text, resources and timing. It has three themes (Settings › Wave Link › HUD theme) drawn by one window (`hud_native`) through `hud_theme`: **Classic** (`hud_paint.rs`, the original HUD, frozen; do not restyle it), **Modern** (`hud_paint_modern.rs`: icon tile, segmented meter, position pips) and **Minimal** (`hud_paint_minimal.rs`: single-line pill with a hairline). Modern and Minimal use this file's graphite tokens and scale with system DPI; Classic does not.
 - Nothing animates or polls while no window is visible.
 ## Clip Studio
 

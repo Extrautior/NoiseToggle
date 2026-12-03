@@ -33,7 +33,7 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, IsWindowEnabled, SetActiveWindow, SetFocus, TME_LEAVE, TME_NONCLIENT,
-    TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN,
+    TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -93,7 +93,10 @@ use crate::settings_wave_native::{
 use crate::ui_icons::{Icon, draw_icon};
 
 const CLIENT_WIDTH: i32 = 980;
-const CLIENT_HEIGHT: i32 = 760;
+// The Wave Link page adds a HUD theme section below the tuning rows; the
+// default window grows to show it, while the minimum stays small enough for
+// laptop work areas (the page simply clips rather than refusing to shrink).
+const CLIENT_HEIGHT: i32 = 908;
 const MIN_CLIENT_WIDTH: i32 = 980;
 const MIN_CLIENT_HEIGHT: i32 = 760;
 const TITLE_BAR_HEIGHT: i32 = 44;
@@ -103,7 +106,7 @@ const PAGE_X: i32 = 210;
 const PAGE_Y: i32 = 60;
 const PAGE_MIN_WIDTH: i32 = 770;
 const PAGE_WIDTH: i32 = 770;
-const PAGE_HEIGHT: i32 = 640;
+const PAGE_HEIGHT: i32 = 788;
 const FOOTER_HEIGHT: i32 = 60;
 const FOOTER_BUTTON_WIDTH: i32 = 88;
 const FOOTER_BUTTON_HEIGHT: i32 = 38;
@@ -986,6 +989,17 @@ fn draw_item(item: &DRAWITEMSTRUCT, state: &State) {
         return;
     }
 
+    if let Some(index) = state.wave.theme_button_index(item.hwndItem) {
+        state.wave.paint_theme_card(
+            item.hDC,
+            bounds,
+            index,
+            interaction,
+            state.wave.is_selected(index),
+        );
+        return;
+    }
+
     let Some(index) = state.nav.iter().position(|nav| *nav == item.hwndItem) else {
         return;
     };
@@ -1674,6 +1688,25 @@ unsafe fn handle_command(hwnd: HWND, state: &mut State, id: u16, code: u16) {
             return;
         }
         _ => {
+            if let Some(index) = WavePage::theme_index(id as i32) {
+                state.wave.select_theme(index);
+                sync_apply_enabled(state);
+                return;
+            }
+            if WavePage::is_preview_button(id as i32) {
+                // Preview reflects the unsaved draft but never applies it. The
+                // host shows the real HUD; Cancel still drops every edit.
+                let State {
+                    wave,
+                    actions,
+                    draft,
+                    ..
+                } = state;
+                let mut next = draft.clone();
+                let _ = wave.read(&mut next);
+                actions.preview_hud(&next.wave_link);
+                return;
+            }
             {
                 let State {
                     apps,
@@ -1983,6 +2016,33 @@ fn handle_dialog_key(hwnd: HWND, message: &MSG) -> bool {
         return false;
     }
     let key = message.wParam.0 as u16;
+    if let Some(cell) = unsafe { state_cell(hwnd) }
+        && let Ok(mut state) = cell.try_borrow_mut()
+    {
+        if let Some(index) = WavePage::theme_index(id) {
+            if key == VK_LEFT.0 || key == VK_RIGHT.0 {
+                let delta = if key == VK_LEFT.0 { -1 } else { 1 };
+                let target = state.wave.focus_neighbor(index, delta);
+                unsafe {
+                    let _ = SetFocus(Some(target));
+                }
+                return true;
+            }
+            if key == VK_RETURN.0 {
+                state.wave.select_theme(index);
+                sync_apply_enabled(&mut state);
+                return true;
+            }
+            // Space falls through so the focused owner-drawn button emits its
+            // own BN_CLICKED and selects the card.
+        }
+        if WavePage::is_preview_button(id) && key == VK_RETURN.0 {
+            unsafe {
+                let _ = SendMessageW(hwnd, WM_COMMAND, Some(WPARAM(id as usize)), Some(LPARAM(0)));
+            }
+            return true;
+        }
+    }
     let command = if key == VK_ESCAPE.0 {
         ID_CANCEL
     } else if key == VK_RETURN.0 {
@@ -2102,6 +2162,9 @@ unsafe fn build_state(
     ];
     let apps = AppsPage::new(pages[1], &draft);
     let wave = WavePage::new(pages[2], &draft);
+    for button in wave.hover_targets() {
+        unsafe { track_hover(button, hwnd) };
+    }
     let integrations_page = IntegrationsPage::new(pages[3], Rc::clone(&integrations));
     let updates_page = UpdatesPage::new(pages[4], Rc::clone(&updates));
 
@@ -2598,8 +2661,13 @@ fn resolved_start_rect(
             let work_width = (work.right - work.left).max(1);
             let work_height = (work.bottom - work.top).max(1);
             let width = restored.width.clamp(min_width.min(work_width), work_width);
+            // A height saved before the Wave Link page grew (HUD theme row)
+            // opens at least at the default height where the screen allows,
+            // so no page content starts hidden under the footer. Manual
+            // resizing keeps the smaller minimum.
             let height = restored
                 .height
+                .max(default_height.min(work_height))
                 .clamp(min_height.min(work_height), work_height);
             let left = restored
                 .left

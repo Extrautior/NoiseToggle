@@ -123,18 +123,46 @@ pub struct HudGeometry {
 
 impl HudGeometry {
     pub fn for_work_area(area: Rect) -> Self {
-        let resting = (
-            area.right - HUD_WIDTH - EDGE_MARGIN,
-            area.bottom - HUD_HEIGHT - EDGE_MARGIN,
-        );
+        Self::for_work_area_sized(area, HUD_WIDTH, HUD_HEIGHT, EDGE_MARGIN, ENTRY_OFFSET_Y)
+    }
+
+    /// Sized placement for a theme whose window is not the Classic 468 x 178.
+    pub fn for_work_area_sized(
+        area: Rect,
+        width: i32,
+        height: i32,
+        margin: i32,
+        entry_offset: i32,
+    ) -> Self {
+        let resting = (area.right - width - margin, area.bottom - height - margin);
         Self {
             resting,
-            entry: (resting.0, resting.1 + ENTRY_OFFSET_Y),
+            entry: (resting.0, resting.1 + entry_offset),
         }
     }
+
     pub fn for_monitor(monitor_setting: i32, monitors: &[MonitorInfo]) -> Option<Self> {
-        target_monitor(monitor_setting, monitors)
-            .map(|i| Self::for_work_area(monitors[i].work_area))
+        Self::for_monitor_sized(
+            monitor_setting,
+            monitors,
+            HUD_WIDTH,
+            HUD_HEIGHT,
+            EDGE_MARGIN,
+            ENTRY_OFFSET_Y,
+        )
+    }
+
+    pub fn for_monitor_sized(
+        monitor_setting: i32,
+        monitors: &[MonitorInfo],
+        width: i32,
+        height: i32,
+        margin: i32,
+        entry_offset: i32,
+    ) -> Option<Self> {
+        target_monitor(monitor_setting, monitors).map(|i| {
+            Self::for_work_area_sized(monitors[i].work_area, width, height, margin, entry_offset)
+        })
     }
 }
 
@@ -163,6 +191,25 @@ impl Animation {
         geometry: HudGeometry,
         visible_opacity: f64,
     ) -> Self {
+        Self::begin_with_exit_offset(
+            appearing,
+            opacity,
+            y,
+            geometry,
+            visible_opacity,
+            EXIT_OFFSET_Y,
+        )
+    }
+
+    /// Same animation with a theme-scaled exit offset (Modern/Minimal).
+    pub fn begin_with_exit_offset(
+        appearing: bool,
+        opacity: f64,
+        y: i32,
+        geometry: HudGeometry,
+        visible_opacity: f64,
+        exit_offset: i32,
+    ) -> Self {
         Self {
             appearing,
             start_opacity: opacity,
@@ -171,7 +218,7 @@ impl Animation {
             target_y: if appearing {
                 geometry.resting.1
             } else {
-                geometry.resting.1 + EXIT_OFFSET_Y
+                geometry.resting.1 + exit_offset
             },
             elapsed_ms: 0,
         }
@@ -323,5 +370,63 @@ mod tests {
         assert!(should_repaint(0.5, false), "partly visible");
         assert!(should_repaint(1.0, false), "fully visible");
         assert!(should_repaint(1.0, true), "animating while visible");
+    }
+
+    #[test]
+    fn sized_work_area_matches_classic_geometry() {
+        let area = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        let classic = HudGeometry::for_work_area(area);
+        let sized = HudGeometry::for_work_area_sized(
+            area,
+            HUD_WIDTH,
+            HUD_HEIGHT,
+            EDGE_MARGIN,
+            ENTRY_OFFSET_Y,
+        );
+        assert_eq!(classic, sized);
+    }
+
+    #[test]
+    fn sized_monitor_matches_classic_geometry() {
+        let monitors = [MonitorInfo {
+            work_area: Rect {
+                left: 0,
+                top: 0,
+                right: 2560,
+                bottom: 1440,
+            },
+            primary: true,
+        }];
+        assert_eq!(
+            HudGeometry::for_monitor(1, &monitors),
+            HudGeometry::for_monitor_sized(
+                1,
+                &monitors,
+                HUD_WIDTH,
+                HUD_HEIGHT,
+                EDGE_MARGIN,
+                ENTRY_OFFSET_Y
+            )
+        );
+    }
+
+    #[test]
+    fn exit_offset_is_configurable_for_scaled_themes() {
+        let geometry = HudGeometry {
+            resting: (100, 200),
+            entry: (100, 214),
+        };
+        let mut classic = Animation::begin(false, 0.8, 200, geometry, 0.86);
+        let mut scaled = Animation::begin_with_exit_offset(false, 0.8, 200, geometry, 0.86, 20);
+        let classic_frame = classic.tick(ANIMATION_DURATION_MS);
+        let scaled_frame = scaled.tick(ANIMATION_DURATION_MS);
+        assert_eq!(classic_frame.y, 200 + EXIT_OFFSET_Y);
+        assert_eq!(scaled_frame.y, 220);
+        assert!(classic_frame.done && scaled_frame.done);
     }
 }

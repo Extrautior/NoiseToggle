@@ -17,12 +17,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::PCWSTR;
 
 use app_update::InstallMode;
-use noisetoggle_config::{AppLog, AppSettings};
+use noisetoggle_config::{AppLog, AppSettings, GameRule, WaveLinkSettings};
 use noisetoggle_core::{
     audio::{AudioEvent, Severity},
     settings_draft::SettingsDraft,
 };
 use noisetoggle_integrations::wave_actions::WheelAction;
+use noisetoggle_platform::foreground_events::ForegroundEvents;
 use noisetoggle_platform::hotkey::{
     CLIP_STUDIO_LATEST_HOTKEY_ID, CLIP_STUDIO_OPEN_HOTKEY_ID, CLIP_STUDIO_QUICK_SHARE_HOTKEY_ID,
     GlobalHotkey, HOTKEY_ID, HotkeyDefinition, watch_clip_studio_hotkey_changes,
@@ -30,6 +31,7 @@ use noisetoggle_platform::hotkey::{
 use noisetoggle_platform::media_key_hook::{MediaWheelAction, MediaWheelHook};
 use noisetoggle_platform::startup;
 use noisetoggle_presentation::message_window::HiddenMessageWindow;
+use noisetoggle_presentation::settings_apps_native::AppActions;
 use noisetoggle_presentation::settings_integrations::{IntegrationAction, IntegrationActions};
 use noisetoggle_presentation::settings_updates::{UpdateActions, UpdatePageState};
 use noisetoggle_presentation::tray_items::{self, Action, TraySnapshot};
@@ -54,6 +56,10 @@ const WM_APP_NOTICE: u32 = WM_APP + 51;
 const WM_APP_TRAY: u32 = WM_APP + 52;
 const WM_APP_CLIP_STUDIO_PREFERENCES: u32 = WM_APP + 53;
 const GAME_TIMER_ID: usize = 0x4E55;
+const WM_APP_FOREGROUND: u32 = WM_APP + 56;
+const WM_APP_HUD_PREVIEW: u32 = WM_APP + 57;
+const HOOK_FRONT_TIMER_ID: usize = 0x4E56;
+const HOOK_FRONT_FOLLOW_UP_MS: u32 = 1500;
 const GAME_POLL_MS: u32 = 5000;
 
 enum Notice {
@@ -146,7 +152,11 @@ struct Desktop {
     status: String,
     provider_available: bool,
     hook: Option<MediaWheelHook>,
+    foreground_events: Option<ForegroundEvents>,
     hud: hud_native::HudWindow,
+    /// Draft Wave Link settings handed over by the Settings "Preview HUD"
+    /// button; the UI thread reads it from `WM_APP_HUD_PREVIEW`.
+    hud_preview: Rc<RefCell<Option<WaveLinkSettings>>>,
     tray: TrayIcon,
     hotkey: GlobalHotkey,
     clip_studio_hotkeys: ClipStudioHotkeys,
@@ -179,6 +189,47 @@ struct Desktop {
 enum Modal {
     Tray(Vec<tray_items::MenuEntry>),
     Settings(SettingsDraft),
+}
+
+/// App rules actions plus the Settings "Preview HUD" hand-off. The draft is
+/// parked in a shared slot and the UI thread is woken with `WM_APP_HUD_PREVIEW`
+/// so the HUD preview never runs inside the dialog's borrow or message stack.
+struct SettingsActionsWithPreview {
+    preview: Rc<RefCell<Option<WaveLinkSettings>>>,
+    hwnd: isize,
+}
+
+impl AppActions for SettingsActionsWithPreview {
+    fn running_process(&self, owner: HWND) -> Option<GameRule> {
+        crate::settings_actions::WindowsSettings.running_process(owner)
+    }
+
+    fn scan_games(&self, owner: HWND, existing: &[GameRule]) -> Vec<GameRule> {
+        crate::settings_actions::WindowsSettings.scan_games(owner, existing)
+    }
+
+    fn format_hotkey(
+        &self,
+        vk: u32,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+    ) -> Result<String, String> {
+        crate::settings_actions::WindowsSettings.format_hotkey(vk, ctrl, alt, shift, win)
+    }
+
+    fn preview_hud(&self, draft: &WaveLinkSettings) {
+        *self.preview.borrow_mut() = Some(draft.clone());
+        unsafe {
+            let _ = PostMessageW(
+                Some(hwnd_of(self.hwnd)),
+                WM_APP_HUD_PREVIEW,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }
+    }
 }
 
 impl Desktop {
@@ -762,8 +813,12 @@ impl Desktop {
 
     fn refresh_wheel_inputs(&mut self) {
         if !self.settings.wave_link.enabled {
+            self.foreground_events = None;
             self.hook = None;
             self.headset = None;
+            unsafe {
+                let _ = KillTimer(Some(hwnd_of(self.hwnd)), HOOK_FRONT_TIMER_ID);
+            }
             return;
         }
         if self.hook.is_none() {
@@ -775,6 +830,15 @@ impl Desktop {
                 })
                 .ok();
         }
+        if self.hook.is_some() && self.foreground_events.is_none() {
+            self.foreground_events = ForegroundEvents::start(hwnd_of(self.hwnd), WM_APP_FOREGROUND);
+            if self.foreground_events.is_none() {
+                self.log.error(
+                    "Could not watch foreground changes for the media wheel.",
+                    None,
+                );
+            }
+        }
         if self.headset.is_none() {
             self.headset = HeadsetGuard::new(hwnd_of(self.hwnd), self.log.clone())
                 .inspect_err(|error| {
@@ -783,6 +847,41 @@ impl Desktop {
                 })
                 .ok();
         }
+    }
+
+    /// Another application became the foreground app: put the media wheel
+    /// hook back in front of any hook that app (or its overlay) installed, and
+    /// once more shortly after for hooks installed late during activation.
+    /// Event driven, never polled.
+    fn on_foreground_change(&mut self) {
+        if self.move_hook_to_front() {
+            unsafe {
+                SetTimer(
+                    Some(hwnd_of(self.hwnd)),
+                    HOOK_FRONT_TIMER_ID,
+                    HOOK_FRONT_FOLLOW_UP_MS,
+                    None,
+                );
+            }
+        }
+    }
+
+    fn on_hook_front_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(hwnd_of(self.hwnd)), HOOK_FRONT_TIMER_ID);
+        }
+        self.move_hook_to_front();
+    }
+
+    fn move_hook_to_front(&mut self) -> bool {
+        let Some(hook) = self.hook.as_mut() else {
+            return false;
+        };
+        if let Err(error) = hook.move_to_front() {
+            self.log
+                .error("Could not refresh the media wheel hook.", Some(&error));
+        }
+        true
     }
 
     fn set_status(&mut self, status: String) {
@@ -806,6 +905,14 @@ impl Desktop {
             WM_APP_UPDATE => self.on_update_change(),
             WM_APP_UPDATE_INSTALL => self.maybe_install(),
             WM_TIMER if wparam.0 == GAME_TIMER_ID => self.game_poll(),
+            WM_TIMER if wparam.0 == HOOK_FRONT_TIMER_ID => self.on_hook_front_timer(),
+            WM_APP_FOREGROUND => self.on_foreground_change(),
+            WM_APP_HUD_PREVIEW => {
+                let draft = self.hud_preview.borrow_mut().take();
+                if let Some(draft) = draft {
+                    self.hud.preview(&draft);
+                }
+            }
             WM_HOTKEY if wparam.0 == HOTKEY_ID as usize => self.toggle_now(),
             WM_HOTKEY if wparam.0 == CLIP_STUDIO_OPEN_HOTKEY_ID as usize => {
                 self.launch_clip_studio(ClipStudioLaunch::Open)
@@ -871,12 +978,19 @@ fn run_pending_modals(slot: &Rc<RefCell<Option<Desktop>>>) {
                     Some(desktop) => Rc::clone(&desktop.updates) as Rc<dyn UpdateActions>,
                     None => return,
                 };
+                let settings_actions: Rc<dyn AppActions> = match slot.borrow().as_ref() {
+                    Some(desktop) => Rc::new(SettingsActionsWithPreview {
+                        preview: Rc::clone(&desktop.hud_preview),
+                        hwnd: desktop.hwnd,
+                    }),
+                    None => return,
+                };
                 let status_source = Rc::clone(slot);
                 let dirty_source = Rc::clone(slot);
                 settings_dialog::show_with_updates(
                     owner,
                     draft,
-                    Rc::new(crate::settings_actions::WindowsSettings),
+                    settings_actions,
                     integrations,
                     updates,
                     move || {
@@ -924,11 +1038,13 @@ impl Drop for Desktop {
     fn drop(&mut self) {
         self.shutting_down = true;
         self.hotkey.dispose();
+        self.foreground_events = None;
         self.hook = None;
         self.headset = None;
         self.tray.remove();
         unsafe {
             let _ = KillTimer(Some(hwnd_of(self.hwnd)), GAME_TIMER_ID);
+            let _ = KillTimer(Some(hwnd_of(self.hwnd)), HOOK_FRONT_TIMER_ID);
         }
     }
 }
@@ -1009,8 +1125,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         audio,
         wave,
         hook: None,
+        foreground_events: None,
         headset: None,
         hud,
+        hud_preview: Rc::new(RefCell::new(None)),
         tray,
         hotkey,
         clip_studio_hotkeys,

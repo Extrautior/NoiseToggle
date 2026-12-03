@@ -2,6 +2,20 @@
 
 All notable changes to NoiseToggle are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-12-03
+
+### Added
+
+- Selectable Wave Link HUD themes in Settings › Wave Link › HUD theme, with a live preview of each theme and a **Preview HUD** button that shows the real HUD with the unsaved choice:
+  - **Classic**: the original HUD, unchanged (default, including for existing users).
+  - **Modern**: a graphite HUD with a channel icon, mix and position details, a segmented volume meter and channel position dots.
+  - **Minimal**: a small, unobtrusive pill with the channel icon, name, volume percentage and a thin volume line, suited to gaming.
+- Modern and Minimal follow Windows display scaling and have smooth, anti-aliased rounded edges. Opacity, display, auto-hide and channel settings apply to every theme.
+
+### Fixed
+
+- The keyboard and headset (HS80 MAX) media wheels now keep controlling Wave Link while games such as Red Dead Redemption 2 are focused. A game or overlay that installed its own keyboard hook could hide the wheel from NoiseToggle, so the wheel changed the Windows volume instead. NoiseToggle now moves its hook back in front when the foreground application changes (event driven, no polling), without double steps.
+
 ## [1.0.1] - 2026-12-01
 
 ### Fixed

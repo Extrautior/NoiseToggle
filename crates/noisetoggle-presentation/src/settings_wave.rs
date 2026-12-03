@@ -4,6 +4,7 @@
 //! shell can paint them without changing the Wave Link HUD or its graphics.
 
 use crate::settings_general::Rect;
+use noisetoggle_config::HudTheme;
 
 /// Numeric field declaration and its original persisted limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +79,15 @@ pub(crate) struct NumberSettingSpec {
     pub suffix_pos: Option<(i32, i32)>,
 }
 
-/// The grouped switch rows and the separate numeric tuning surface.
+/// The grouped switch rows, the separate numeric tuning surface, and the HUD
+/// theme appearance section appended below them.
+pub(crate) const THEME_CARD: Rect = Rect {
+    x: 28,
+    y: 640,
+    w: 714,
+    h: 132,
+};
+
 pub(crate) const CARDS: &[Rect] = &[
     Rect {
         x: 28,
@@ -92,6 +101,7 @@ pub(crate) const CARDS: &[Rect] = &[
         w: 714,
         h: 124,
     },
+    THEME_CARD,
 ];
 
 /// Page heading owned by the Wave Link page and rendered by the settings shell.
@@ -205,6 +215,46 @@ pub(crate) const NUMBER_SETTINGS: &[NumberSettingSpec] = &[
     },
 ];
 
+/// "HUD theme" heading inside the appearance section.
+pub(crate) const THEME_LABEL_POS: (i32, i32) = (48, 650);
+pub(crate) const THEME_LABEL_SIZE: (i32, i32) = (200, 18);
+
+/// Secondary button that shows the real HUD with the draft settings.
+pub(crate) const PREVIEW_HUD_BUTTON: Rect = Rect {
+    x: 630,
+    y: 646,
+    w: 92,
+    h: 30,
+};
+
+/// One selectable preview card per theme, in `HudTheme::ALL` order.
+pub(crate) const THEME_CARDS: [Rect; 3] = [
+    Rect {
+        x: 48,
+        y: 680,
+        w: 214,
+        h: 84,
+    },
+    Rect {
+        x: 278,
+        y: 680,
+        w: 214,
+        h: 84,
+    },
+    Rect {
+        x: 508,
+        y: 680,
+        w: 214,
+        h: 84,
+    },
+];
+
+/// Moves the keyboard focus cursor within the theme row, wrapping at both ends.
+pub(crate) fn neighbor(index: usize, delta: i32) -> usize {
+    let len = HudTheme::ALL.len() as i32;
+    (index as i32 + delta).rem_euclid(len) as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,7 +270,7 @@ mod tests {
 
     #[test]
     fn cards_span_the_single_content_column() {
-        assert_eq!(CARDS.len(), 2);
+        assert_eq!(CARDS.len(), 3);
         for card in CARDS {
             assert_eq!(card.x, 28);
             assert_eq!(card.w, 714);
@@ -229,6 +279,58 @@ mod tests {
         assert_eq!(CARDS[0].y, 172);
         assert!(CARDS[0].y + CARDS[0].h < CARDS[1].y);
         assert_eq!(CARDS[1].y + CARDS[1].h, 624);
+        assert!(CARDS[1].y + CARDS[1].h < CARDS[2].y);
+        assert_eq!(CARDS[2].y + CARDS[2].h, 772);
+    }
+
+    #[test]
+    fn theme_row_sits_inside_the_appearance_card_after_the_tuning_rows() {
+        assert!(THEME_CARD.y >= CARDS[1].y + CARDS[1].h);
+        for card in THEME_CARDS {
+            assert!(card.x >= THEME_CARD.x + 20);
+            assert!(card.x + card.w <= THEME_CARD.x + THEME_CARD.w - 20);
+            assert!(card.y >= THEME_CARD.y);
+            assert!(card.y + card.h <= THEME_CARD.y + THEME_CARD.h - 8);
+        }
+        // Preview cards share one row and never overlap.
+        for pair in THEME_CARDS.windows(2) {
+            assert_eq!(pair[0].y, pair[1].y);
+            assert!(pair[0].x + pair[0].w < pair[1].x);
+        }
+        // The secondary button sits on the heading line, clear of the cards.
+        assert!(PREVIEW_HUD_BUTTON.y + PREVIEW_HUD_BUTTON.h <= THEME_CARDS[0].y);
+        const {
+            assert!(
+                PREVIEW_HUD_BUTTON.x + PREVIEW_HUD_BUTTON.w <= THEME_CARD.x + THEME_CARD.w - 20
+            );
+            assert!(PREVIEW_HUD_BUTTON.y >= THEME_CARD.y);
+        }
+    }
+
+    #[test]
+    fn keyboard_cursor_cycles_through_the_three_themes() {
+        assert_eq!(neighbor(0, 1), 1);
+        assert_eq!(neighbor(1, 1), 2);
+        assert_eq!(neighbor(2, 1), 0);
+        assert_eq!(neighbor(0, -1), 2);
+        assert_eq!(neighbor(2, -1), 1);
+        for index in 0..3 {
+            assert_eq!(neighbor(neighbor(index, 1), -1), index);
+        }
+    }
+
+    #[test]
+    fn a_theme_change_alone_is_visible_to_the_draft_comparison() {
+        // `sync_apply_enabled` enables Apply by comparing the whole draft, so a
+        // theme-only edit must make two otherwise identical drafts differ.
+        use noisetoggle_config::AppSettings;
+        use noisetoggle_core::settings_draft::SettingsDraft;
+
+        let applied = SettingsDraft::new(&AppSettings::default());
+        assert_eq!(applied.wave_link.hud_theme, HudTheme::Classic);
+        let mut edited = applied.clone();
+        edited.wave_link.hud_theme = HudTheme::Modern;
+        assert_ne!(applied, edited);
     }
 
     #[test]

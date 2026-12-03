@@ -9,9 +9,17 @@ pub mod graphics_shapes;
 #[cfg(windows)]
 pub mod graphics_text;
 #[cfg(windows)]
+pub mod hud_icons;
+#[cfg(windows)]
 pub mod hud_native;
 #[cfg(windows)]
 pub mod hud_paint;
+#[cfg(windows)]
+pub mod hud_paint_minimal;
+#[cfg(windows)]
+pub mod hud_paint_modern;
+#[cfg(windows)]
+pub mod hud_theme;
 #[cfg(windows)]
 pub mod hud_window;
 #[cfg(windows)]

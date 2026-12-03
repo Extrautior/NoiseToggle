@@ -68,6 +68,7 @@ impl SettingsDraft {
         wave_link.hud_opacity = (self.wave_link.hud_opacity * 100.0).round_ties_even() / 100.0;
         wave_link.hud_auto_hide_milliseconds = self.wave_link.hud_auto_hide_milliseconds;
         wave_link.active_hold_milliseconds = self.wave_link.active_hold_milliseconds;
+        wave_link.hud_theme = self.wave_link.hud_theme;
     }
 
     /// Adds the rule typed into the process box, if the box is not blank.
@@ -228,6 +229,19 @@ mod tests {
         // Wave Link block, so the result must equal the original everywhere
         // except the round-tied opacity value.
         assert_eq!(applied, original);
+    }
+
+    #[test]
+    fn apply_persists_the_selected_hud_theme() {
+        use noisetoggle_config::HudTheme;
+        let original = base_settings();
+        for theme in HudTheme::ALL {
+            let mut draft = SettingsDraft::new(&original);
+            draft.wave_link.hud_theme = theme;
+            let mut applied = original.clone();
+            draft.apply(&mut applied, 3);
+            assert_eq!(applied.wave_link.hud_theme, theme);
+        }
     }
 
     #[test]

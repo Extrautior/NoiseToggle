@@ -21,6 +21,8 @@ pub mod endpoint_volume;
 #[cfg(windows)]
 pub mod file_version;
 #[cfg(windows)]
+pub mod foreground_events;
+#[cfg(windows)]
 pub mod game_registry;
 #[cfg(windows)]
 pub mod game_scanner;

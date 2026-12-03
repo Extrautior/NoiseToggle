@@ -118,6 +118,43 @@ impl<'de> Deserialize<'de> for GameRule {
     }
 }
 
+/// Presentation of the Wave Link HUD. Themes change only how the one HUD
+/// window is drawn; behaviour, timing and settings are shared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum HudTheme {
+    /// The original HUD, unchanged. Default for new and existing users.
+    #[default]
+    Classic,
+    Modern,
+    Minimal,
+}
+
+impl HudTheme {
+    pub const ALL: [HudTheme; 3] = [HudTheme::Classic, HudTheme::Modern, HudTheme::Minimal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HudTheme::Classic => "Classic",
+            HudTheme::Modern => "Modern",
+            HudTheme::Minimal => "Minimal",
+        }
+    }
+}
+
+/// Unknown, null or missing values fall back to Classic instead of failing
+/// the whole settings file.
+fn deserialize_hud_theme<'de, D>(deserializer: D) -> Result<HudTheme, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_str().map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("modern") => HudTheme::Modern,
+        Some(v) if v.eq_ignore_ascii_case("minimal") => HudTheme::Minimal,
+        _ => HudTheme::Classic,
+    })
+}
+
 /// Wave Link persistence and user-facing timing/volume limits.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct WaveLinkSettings {
@@ -151,6 +188,8 @@ pub struct WaveLinkSettings {
     pub hud_auto_hide_milliseconds: i32,
     #[serde(rename = "HudOpacity")]
     pub hud_opacity: f64,
+    #[serde(rename = "HudTheme")]
+    pub hud_theme: HudTheme,
 }
 
 impl Default for WaveLinkSettings {
@@ -171,6 +210,7 @@ impl Default for WaveLinkSettings {
             hud_monitor: 2,
             hud_auto_hide_milliseconds: 1_800,
             hud_opacity: 0.86,
+            hud_theme: HudTheme::Classic,
         }
     }
 }
@@ -225,6 +265,12 @@ struct WaveLinkSettingsWire {
     hud_auto_hide_milliseconds: i32,
     #[serde(rename = "HudOpacity", default = "default_hud_opacity")]
     hud_opacity: f64,
+    #[serde(
+        rename = "HudTheme",
+        default,
+        deserialize_with = "deserialize_hud_theme"
+    )]
+    hud_theme: HudTheme,
 }
 
 impl<'de> Deserialize<'de> for WaveLinkSettings {
@@ -255,6 +301,7 @@ impl From<WaveLinkSettingsWire> for WaveLinkSettings {
             hud_monitor: wire.hud_monitor,
             hud_auto_hide_milliseconds: wire.hud_auto_hide_milliseconds,
             hud_opacity: wire.hud_opacity,
+            hud_theme: wire.hud_theme,
         }
     }
 }
@@ -888,4 +935,61 @@ where
 {
     let wire = Option::<WaveLinkSettingsWire>::deserialize(deserializer)?;
     Ok(wire.map(Into::into).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod hud_theme_tests {
+    use super::*;
+
+    fn parse(json: &str) -> WaveLinkSettings {
+        serde_json::from_str(json).expect("settings JSON should parse")
+    }
+
+    #[test]
+    fn missing_hud_theme_defaults_to_classic() {
+        assert_eq!(parse("{}").hud_theme, HudTheme::Classic);
+        assert_eq!(parse(r#"{"ShowHud":false}"#).hud_theme, HudTheme::Classic);
+    }
+
+    #[test]
+    fn known_hud_theme_names_parse_case_insensitively() {
+        assert_eq!(
+            parse(r#"{"HudTheme":"Modern"}"#).hud_theme,
+            HudTheme::Modern
+        );
+        assert_eq!(
+            parse(r#"{"HudTheme":"minimal"}"#).hud_theme,
+            HudTheme::Minimal
+        );
+        assert_eq!(
+            parse(r#"{"HudTheme":"Classic"}"#).hud_theme,
+            HudTheme::Classic
+        );
+    }
+
+    #[test]
+    fn unknown_null_or_non_string_hud_theme_falls_back_to_classic() {
+        assert_eq!(
+            parse(r#"{"HudTheme":"Pastel"}"#).hud_theme,
+            HudTheme::Classic
+        );
+        assert_eq!(parse(r#"{"HudTheme":null}"#).hud_theme, HudTheme::Classic);
+        assert_eq!(parse(r#"{"HudTheme":3}"#).hud_theme, HudTheme::Classic);
+    }
+
+    #[test]
+    fn hud_theme_round_trips_as_pascal_case_string() {
+        let settings = WaveLinkSettings {
+            hud_theme: HudTheme::Modern,
+            ..WaveLinkSettings::default()
+        };
+        let json = serde_json::to_string(&settings).expect("settings should serialize");
+        assert!(
+            json.contains(r#""HudTheme":"Modern""#),
+            "serialized settings missing theme: {json}"
+        );
+        let reparsed: WaveLinkSettings =
+            serde_json::from_str(&json).expect("round-trip settings should parse");
+        assert_eq!(reparsed.hud_theme, HudTheme::Modern);
+    }
 }

@@ -27,12 +27,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CB_SETITEMHEIGHT, CBS_DROPDOWNLIST, CBS_HASSTRINGS,
-    CBS_OWNERDRAWFIXED, CreateWindowExW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, GWLP_ID,
-    GetClientRect, GetParent, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HTCLIENT,
-    IDC_HAND, KillTimer, LoadCursorW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SendMessageW, SetCursor, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    BM_CLICK, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_OWNERDRAW,
+    BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CB_SETITEMHEIGHT, CBS_DROPDOWNLIST,
+    CBS_HASSTRINGS, CBS_OWNERDRAWFIXED, CreateWindowExW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY,
+    GWLP_ID, GetClientRect, GetParent, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    HTCLIENT, IDC_HAND, KillTimer, LoadCursorW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetTimer, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_CTLCOLORBTN,
     WM_CTLCOLORSTATIC, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCPAINT, WM_PAINT, WM_PRINT,
@@ -426,6 +426,14 @@ impl SettingsControls {
             },
         );
         hwnd
+    }
+
+    /// An owner-drawn button: the native control provides focus, Tab order,
+    /// hover and click/keyboard notification, while the page paints it in
+    /// `WM_DRAWITEM`. The text is kept as the accessible name.
+    pub fn owner_draw_button(&mut self, id: ControlId, text: &str, r: Rect) -> HWND {
+        let style = window_style(BS_OWNERDRAW) | WS_TABSTOP;
+        unsafe { self.create(id, w!("BUTTON"), text, style, WINDOW_EX_STYLE(0), r) }
     }
 
     /// StyledTextBox: multiline; read-only for the hotkey field. The frame is
