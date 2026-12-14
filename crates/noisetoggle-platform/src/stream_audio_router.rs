@@ -26,8 +26,8 @@
 //! Every capture runs on its application's device clock, the carrier on its
 //! own. Each source is therefore read through a resampler whose speed follows
 //! the source's queue level (at most 0.3 % off, inaudible), so drift never
-//! empties or overfills a queue. Starts, stalls and cuts are faded, and a peak
-//! limiter replaces hard clipping when loud applications add up.
+//! empties or overfills a queue. Starts, stalls and cuts are faded. The
+//! mix is passed on unaltered, as Discord's own capture would carry it.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -93,9 +93,6 @@ const MAX_DRIFT_CORRECTION: f64 = 0.003;
 const LEVEL_SMOOTHING: f64 = 0.02;
 /// Fade length when a source starts, runs dry or is cut (5 ms).
 const FADE_FRAMES: usize = frames_for_ms(5);
-/// Peak limiter ceiling and release (about 200 ms back to unity).
-const LIMIT_CEILING: f32 = 0.95;
-const LIMIT_RELEASE: f32 = 0.999_9;
 /// The audio thread wakes on buffer events; this is the fallback interval.
 const WAKE_TIMEOUT_MS: u32 = 20;
 const SOURCE_REFRESH: Duration = Duration::from_secs(1);
@@ -455,33 +452,6 @@ impl SourceStream {
     }
 }
 
-/// Peak limiter: instant attack, smooth release, so loud applications that
-/// add up past full scale are turned down instead of clipped.
-struct Limiter {
-    envelope: f32,
-}
-
-impl Limiter {
-    fn new() -> Self {
-        Self {
-            envelope: LIMIT_CEILING,
-        }
-    }
-
-    fn process(&mut self, mix: &mut [f32]) {
-        for frame in mix.as_chunks_mut::<CHANNELS>().0 {
-            let peak = frame
-                .iter()
-                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-            self.envelope = peak.max(self.envelope * LIMIT_RELEASE).max(LIMIT_CEILING);
-            let gain = LIMIT_CEILING / self.envelope;
-            for sample in frame {
-                *sample = (*sample * gain).clamp(-1.0, 1.0);
-            }
-        }
-    }
-}
-
 struct Sink {
     client: IAudioClient,
     render: IAudioRenderClient,
@@ -524,7 +494,6 @@ impl Drop for ProAudioTask {
 struct Mixer {
     sink: Sink,
     sources: HashMap<u32, Source>,
-    limiter: Limiter,
 }
 
 impl Mixer {
@@ -545,7 +514,6 @@ impl Mixer {
         Ok(Self {
             sink,
             sources: HashMap::new(),
-            limiter: Limiter::new(),
         })
     }
 
@@ -601,7 +569,6 @@ impl Mixer {
             for source in self.sources.values_mut() {
                 source.stream.mix_into(mix);
             }
-            self.limiter.process(mix);
             let buffer = self.sink.render.GetBuffer(frames)? as *mut f32;
             std::slice::from_raw_parts_mut(buffer, samples).copy_from_slice(mix);
             self.sink.render.ReleaseBuffer(frames, 0)?;
@@ -1229,21 +1196,5 @@ mod tests {
         let last_nonzero = produced.iter().rposition(|v| *v != 0.0).unwrap();
         assert!(produced[last_nonzero] < 0.5 / FADE_FRAMES as f32 * 2.0);
         assert!(max_step(&block) < 0.5 / FADE_FRAMES as f32 * 2.0);
-    }
-
-    #[test]
-    fn limiter_turns_down_loud_mix_without_clipping() {
-        let mut limiter = Limiter::new();
-        let mut mix: Vec<f32> = (0..9600)
-            .flat_map(|n| {
-                let v = (n as f32 * 0.05).sin() * 1.6;
-                [v, v]
-            })
-            .collect();
-        limiter.process(&mut mix);
-        assert!(mix.iter().all(|v| v.abs() <= LIMIT_CEILING + 1e-6));
-        let mut quiet = vec![0.3f32; 960];
-        Limiter::new().process(&mut quiet);
-        assert!(quiet.iter().all(|v| (*v - 0.3).abs() < 1e-6));
     }
 }
