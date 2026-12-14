@@ -327,6 +327,62 @@ impl WaveLinkSettings {
     }
 }
 
+/// Discord screen-share audio routing (Wave Link duplicate removal).
+///
+/// When `exclude_wave_link` is set or `excluded_apps` is non-empty, NoiseToggle
+/// rebuilds a whole-screen share's audio from each application's own stream,
+/// leaving out Discord, Wave Link (when set) and the listed processes. Apps
+/// routed through Wave Link channels are still captured directly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenShareSettings {
+    #[serde(rename = "ExcludeWaveLink", default = "default_true")]
+    pub exclude_wave_link: bool,
+    #[serde(
+        rename = "ExcludedApps",
+        default,
+        deserialize_with = "deserialize_nullable_string_vec"
+    )]
+    pub excluded_apps: Vec<String>,
+}
+
+impl Default for ScreenShareSettings {
+    fn default() -> Self {
+        Self {
+            exclude_wave_link: true,
+            excluded_apps: Vec::new(),
+        }
+    }
+}
+
+impl ScreenShareSettings {
+    /// Trims names, drops a trailing ".exe", removes blanks and duplicates
+    /// (case-insensitive, first spelling kept) and caps the list at 64.
+    pub fn normalize(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.excluded_apps = self
+            .excluded_apps
+            .iter()
+            .map(|name| {
+                let name = name.trim();
+                match name.len().checked_sub(4) {
+                    Some(cut) if name[cut..].eq_ignore_ascii_case(".exe") => name[..cut].trim(),
+                    _ => name,
+                }
+                .to_owned()
+            })
+            .filter(|name| !name.is_empty() && seen.insert(name.to_ascii_lowercase()))
+            .take(64)
+            .collect();
+    }
+}
+
+fn deserialize_screen_share<'de, D>(deserializer: D) -> Result<ScreenShareSettings, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<ScreenShareSettings>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// Persistent application settings matching the original PascalCase JSON.
 #[derive(Clone, PartialEq, Serialize)]
 pub struct AppSettings {
@@ -352,6 +408,8 @@ pub struct AppSettings {
     pub game_rules: Vec<GameRule>,
     #[serde(rename = "WaveLink")]
     pub wave_link: WaveLinkSettings,
+    #[serde(rename = "DiscordScreenShare")]
+    pub screen_share: ScreenShareSettings,
 }
 
 impl Default for AppSettings {
@@ -368,6 +426,7 @@ impl Default for AppSettings {
             game_processes: Vec::new(),
             game_rules: Vec::new(),
             wave_link: WaveLinkSettings::default(),
+            screen_share: ScreenShareSettings::default(),
         }
     }
 }
@@ -411,6 +470,12 @@ struct AppSettingsWire {
         deserialize_with = "deserialize_wave_link"
     )]
     wave_link: WaveLinkSettings,
+    #[serde(
+        rename = "DiscordScreenShare",
+        default,
+        deserialize_with = "deserialize_screen_share"
+    )]
+    screen_share: ScreenShareSettings,
 }
 
 impl<'de> Deserialize<'de> for AppSettings {
@@ -437,6 +502,7 @@ impl From<AppSettingsWire> for AppSettings {
             game_processes: wire.game_processes,
             game_rules: wire.game_rules,
             wave_link: wire.wave_link,
+            screen_share: wire.screen_share,
         }
     }
 }
@@ -447,6 +513,7 @@ impl AppSettings {
         self.migrate_game_processes();
         self.normalize_game_rules();
         self.wave_link.normalize();
+        self.screen_share.normalize();
     }
 
     fn repair_loaded(&mut self) {

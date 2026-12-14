@@ -157,6 +157,7 @@ struct Desktop {
     /// Draft Wave Link settings handed over by the Settings "Preview HUD"
     /// button; the UI thread reads it from `WM_APP_HUD_PREVIEW`.
     hud_preview: Rc<RefCell<Option<WaveLinkSettings>>>,
+    stream_audio: Option<crate::stream_audio::StreamAudioController>,
     tray: TrayIcon,
     hotkey: GlobalHotkey,
     clip_studio_hotkeys: ClipStudioHotkeys,
@@ -188,7 +189,8 @@ struct Desktop {
 
 enum Modal {
     Tray(Vec<tray_items::MenuEntry>),
-    Settings(SettingsDraft),
+    // Boxed: the draft is much larger than the tray entry list.
+    Settings(Box<SettingsDraft>),
 }
 
 /// App rules actions plus the Settings "Preview HUD" hand-off. The draft is
@@ -206,6 +208,10 @@ impl AppActions for SettingsActionsWithPreview {
 
     fn scan_games(&self, owner: HWND, existing: &[GameRule]) -> Vec<GameRule> {
         crate::settings_actions::WindowsSettings.scan_games(owner, existing)
+    }
+
+    fn pick_screen_share_exclusion(&self, owner: HWND, existing: &[String]) -> Option<String> {
+        crate::settings_actions::WindowsSettings.pick_screen_share_exclusion(owner, existing)
     }
 
     fn format_hotkey(
@@ -716,7 +722,9 @@ impl Desktop {
             && !self.exit_requested
             && self.pending_modal.is_none()
         {
-            self.pending_modal = Some(Modal::Settings(SettingsDraft::new(&self.settings)));
+            self.pending_modal = Some(Modal::Settings(Box::new(SettingsDraft::new(
+                &self.settings,
+            ))));
         }
     }
 
@@ -798,6 +806,9 @@ impl Desktop {
         let _ = self.audio.post(AudioAction::RecordCurrentGame);
         self.refresh_wheel_inputs();
         self.hud.configure(&self.settings.wave_link);
+        if let Some(stream_audio) = &self.stream_audio {
+            stream_audio.update(&self.settings.screen_share);
+        }
         self.wave.configure(self.settings.wave_link.clone());
         self.sync_snapshot();
         self.set_status(tray_items::mode_status_label(
@@ -989,7 +1000,7 @@ fn run_pending_modals(slot: &Rc<RefCell<Option<Desktop>>>) {
                 let dirty_source = Rc::clone(slot);
                 settings_dialog::show_with_updates(
                     owner,
-                    draft,
+                    *draft,
                     settings_actions,
                     integrations,
                     updates,
@@ -1116,6 +1127,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let post = poster(hwnd, tx);
         move |notice| post(Notice::Wave(notice))
     })?;
+    // An isolated run must not register with the user's Discord bridge.
+    let stream_audio = noisetoggle_platform::known_folders::profile_root()
+        .is_none()
+        .then(|| {
+            crate::stream_audio::StreamAudioController::start(
+                settings.bridge_port,
+                settings.bridge_token.clone(),
+                &settings.screen_share,
+                log.clone(),
+            )
+        });
     let mut desktop = Desktop {
         hwnd,
         settings,
@@ -1129,6 +1151,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         headset: None,
         hud,
         hud_preview: Rc::new(RefCell::new(None)),
+        stream_audio,
         tray,
         hotkey,
         clip_studio_hotkeys,

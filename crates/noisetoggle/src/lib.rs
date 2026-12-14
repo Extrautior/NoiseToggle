@@ -27,6 +27,8 @@ pub mod session;
 #[cfg(windows)]
 pub mod settings_actions;
 #[cfg(windows)]
+pub mod stream_audio;
+#[cfg(windows)]
 pub mod update_key;
 #[cfg(windows)]
 pub mod updater;

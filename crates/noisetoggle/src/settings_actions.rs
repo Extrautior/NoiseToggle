@@ -5,12 +5,57 @@ use noisetoggle_platform::{
     hotkey::{HotkeyDefinition, KeyEventArgs},
     processes::running_process_choices,
 };
-use noisetoggle_presentation::{game_dialogs, game_scan_dialog, settings_apps_native::AppActions};
+use noisetoggle_presentation::{
+    game_dialogs::{self, PickerText},
+    game_scan_dialog,
+    settings_apps_native::AppActions,
+};
 use windows::Win32::Foundation::HWND;
 
 pub struct WindowsSettings;
 
+/// Discord's own processes. The screen-share router always leaves them out
+/// (`stream_audio_router::ALWAYS_EXCLUDED`), so the picker does not offer them.
+const DISCORD_PROCESSES: &[&str] = &[
+    "discord",
+    "discordptb",
+    "discordcanary",
+    "discorddevelopment",
+];
+
+/// Running-app choices for the screen-share exclusion picker: Discord and
+/// apps already listed are left out.
+fn screen_share_choices(
+    processes: impl IntoIterator<Item = (String, String)>,
+    existing: &[String],
+) -> Vec<(String, String)> {
+    processes
+        .into_iter()
+        .filter(|(process_name, _)| {
+            let name = SettingsDraft::screen_share_app_name(process_name);
+            !DISCORD_PROCESSES
+                .iter()
+                .any(|discord| ordinal_ignore_case_eq(discord, &name))
+                && !existing
+                    .iter()
+                    .any(|listed| ordinal_ignore_case_eq(listed, &name))
+        })
+        .collect()
+}
+
 impl AppActions for WindowsSettings {
+    fn pick_screen_share_exclusion(&self, owner: HWND, existing: &[String]) -> Option<String> {
+        let processes = running_process_choices().ok()?.into_iter().map(|process| {
+            (
+                normalize_process_name(&process.process_name),
+                process.window_title,
+            )
+        });
+        let choices = screen_share_choices(processes, existing);
+        game_dialogs::pick_process_with_text(owner, &choices, &PickerText::SCREEN_SHARE_EXCLUSION)
+            .map(|rule| SettingsDraft::screen_share_app_name(&rule.process_name))
+    }
+
     fn running_process(&self, owner: HWND) -> Option<GameRule> {
         let processes = running_process_choices()
             .ok()?
@@ -985,5 +1030,25 @@ Choose Retry. If the scan keeps failing, restart NoiseToggle."
             assert!(end.is_finite());
             assert!(end > start);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screen_share_choices;
+
+    #[test]
+    fn screen_share_picker_hides_discord_and_listed_apps() {
+        let processes = [
+            ("Discord.exe", "Friends"),
+            ("DiscordCanary.exe", "Canary"),
+            ("obs64.exe", "OBS"),
+            ("Spotify.exe", "Spotify"),
+            ("game.exe", "Game"),
+        ]
+        .map(|(name, title)| (name.to_owned(), title.to_owned()));
+        let choices = screen_share_choices(processes, &["spotify".to_owned()]);
+        let names: Vec<_> = choices.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["obs64.exe", "game.exe"]);
     }
 }

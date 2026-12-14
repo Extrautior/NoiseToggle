@@ -2,6 +2,18 @@
 
 All notable changes to NoiseToggle are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] - 2026-12-14
+
+### Added
+
+- **Discord screen share without doubled audio (Wave Link).** When you share a whole screen in Discord while Wave Link is running, viewers no longer hear apps twice (once from the app itself and again from Wave Link's mix). NoiseToggle records each app's own audio directly, at the app's own level, including apps routed through Wave Link channels. Wave Link now only changes what you hear, and viewers set their own stream volume in Discord. Window shares keep Discord's normal capture.
+- Settings › Integrations › Discord screen share: **Exclude Wave Link from screen share** (on by default) and an optional **Also exclude these apps** list.
+- Routing runs only while you share a screen (about 0.1% CPU). It plays into a spare output device (for example Digital Output), which it keeps muted while sharing, so you hear nothing extra.
+
+### Changed
+
+- The Discord (Vencord) bridge is now version 4, with the screen-share audio endpoint. NoiseToggle updates the bridge automatically; restart Discord once after updating. VencordAutoRepair 0.4.2 or later keeps bridge v4.
+
 ## [1.0.2] - 2026-12-03
 
 ### Added

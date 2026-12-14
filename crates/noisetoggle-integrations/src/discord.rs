@@ -16,6 +16,7 @@ const VERIFICATION_ATTEMPTS: usize = 10;
 const VERIFICATION_DELAY: Duration = Duration::from_millis(100);
 const STATE_PATH: &str = "/state";
 const SUPPRESSION_PATH: &str = "/suppression";
+const STREAM_AUDIO_PATH: &str = "/stream-audio";
 const ERROR_DETAIL_LIMIT: usize = 180;
 
 const BRIDGE_UNAVAILABLE_TEXT: &str = "Discord bridge is not running. Restart Discord once so Vencord loads the NoiseToggle bridge, then try the toggle again.";
@@ -143,6 +144,23 @@ impl DiscordClient {
         self.set_suppression_mode(mode).await
     }
 
+    /// Registers (or with `None` clears) the stream audio router's process id
+    /// through `POST /stream-audio` and returns whether Discord is currently
+    /// sharing a screen whose audio is redirected to it. A bridge older than
+    /// v4 answers 404, reported as an error.
+    pub async fn set_stream_audio_target(
+        &self,
+        pid: Option<u32>,
+    ) -> Result<bool, DiscordClientError> {
+        let body = json!({ "pid": pid }).to_string();
+        let response = self
+            .send(Method::POST, STREAM_AUDIO_PATH, Some(body))
+            .await?;
+        let state: StreamAudioState = serde_json::from_str(&response)
+            .map_err(|source| DiscordClientError::InvalidResponse { source })?;
+        Ok(state.active.unwrap_or(false))
+    }
+
     async fn send(
         &self,
         method: Method,
@@ -178,6 +196,11 @@ impl DiscordClient {
 #[derive(Deserialize)]
 struct BridgeState {
     mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StreamAudioState {
+    active: Option<bool>,
 }
 
 fn mode_name(mode: DiscordSuppressionMode) -> &'static str {

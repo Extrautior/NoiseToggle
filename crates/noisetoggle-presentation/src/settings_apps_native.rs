@@ -55,6 +55,14 @@ pub trait AppActions {
     /// This preview must not apply or persist anything; hosts that cannot
     /// preview inherit this no-op.
     fn preview_hud(&self, _draft: &WaveLinkSettings) {}
+
+    /// Picks a running app to leave out of Discord screen-share audio and
+    /// returns its process name. `existing` holds the names already listed
+    /// (without ".exe"). Hosts without a dedicated picker fall back to the
+    /// app-rule picker.
+    fn pick_screen_share_exclusion(&self, owner: HWND, _existing: &[String]) -> Option<String> {
+        self.running_process(owner).map(|rule| rule.process_name)
+    }
 }
 
 pub struct AppsPage {
@@ -380,6 +388,19 @@ fn retained_process_index(process_names: &[String], selected_process: &str) -> O
 }
 
 fn create_listbox(parent: HWND, id: ControlId, rect: Rect, dpi: u32, font: HFONT) -> HWND {
+    create_settings_listbox(parent, id, rect, dpi, font, 48)
+}
+
+/// Owner-drawn settings list (`settings_list_paint` rows) with `row_height`
+/// logical pixels per row. `rect` is already in physical pixels.
+pub(crate) fn create_settings_listbox(
+    parent: HWND,
+    id: ControlId,
+    rect: Rect,
+    dpi: u32,
+    font: HFONT,
+    row_height: i32,
+) -> HWND {
     let style = WS_CHILD
         | WS_VISIBLE
         | WS_TABSTOP
@@ -407,7 +428,7 @@ fn create_listbox(parent: HWND, id: ControlId, rect: Rect, dpi: u32, font: HFONT
             return hwnd;
         }
         SetWindowLongPtrW(hwnd, GWLP_ID, id as isize);
-        let row_height = scale(48, dpi);
+        let row_height = scale(row_height, dpi);
         let _ = SendMessageW(
             hwnd,
             LB_SETITEMHEIGHT,

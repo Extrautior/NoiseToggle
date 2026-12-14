@@ -5,9 +5,13 @@
 //! original Save mapping one-for-one. No I/O, GUI or persistence happens here.
 
 use noisetoggle_config::{
-    AppSettings, GameRule, WaveLinkSettings, normalize_process_name, ordinal_ignore_case_cmp,
-    ordinal_ignore_case_eq,
+    AppSettings, GameRule, ScreenShareSettings, WaveLinkSettings, normalize_process_name,
+    ordinal_ignore_case_cmp, ordinal_ignore_case_eq,
 };
+
+/// Most apps the Discord screen-share exclusion list keeps (see
+/// `ScreenShareSettings::normalize`).
+pub const MAX_SCREEN_SHARE_EXCLUSIONS: usize = 64;
 
 /// Action combo-box labels in selection order; index 0 is the default action.
 pub const RULE_ACTION_LABELS: [&str; 4] = [
@@ -30,6 +34,8 @@ pub struct SettingsDraft {
     pub rules: Vec<GameRule>,
     /// Full clone so hidden Wave Link values survive a round trip.
     pub wave_link: WaveLinkSettings,
+    /// Discord screen-share routing (Integrations page).
+    pub screen_share: ScreenShareSettings,
     /// Text of the process name box.
     pub process_name: String,
     /// Selected index of the action box into [`RULE_ACTION_LABELS`].
@@ -45,6 +51,7 @@ impl SettingsDraft {
             auto_switch_for_games: settings.auto_switch_for_games,
             rules: settings.game_rules.clone(),
             wave_link: settings.wave_link.clone(),
+            screen_share: settings.screen_share.clone(),
             process_name: String::new(),
             action_index: 0,
         }
@@ -69,6 +76,51 @@ impl SettingsDraft {
         wave_link.hud_auto_hide_milliseconds = self.wave_link.hud_auto_hide_milliseconds;
         wave_link.active_hold_milliseconds = self.wave_link.active_hold_milliseconds;
         wave_link.hud_theme = self.wave_link.hud_theme;
+        settings.screen_share = self.screen_share.clone();
+        settings.screen_share.normalize();
+    }
+
+    /// Process name stored in the screen-share exclusion list: the file name
+    /// only, without a trailing ".exe" (`"C:\\Apps\\OBS64.EXE"` -> `"OBS64"`).
+    pub fn screen_share_app_name(value: &str) -> String {
+        let file_name = value.trim().rsplit(['\\', '/']).next().unwrap_or_default();
+        // `get` keeps the cut on a char boundary, so the slice below is safe.
+        let stem = match file_name.len().checked_sub(4) {
+            Some(cut)
+                if file_name
+                    .get(cut..)
+                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".exe")) =>
+            {
+                &file_name[..cut]
+            }
+            _ => file_name,
+        };
+        stem.trim().to_owned()
+    }
+
+    /// Adds an app to the screen-share exclusion list. Returns `false` for a
+    /// blank name, a name already listed (case-insensitive) or a full list.
+    pub fn add_screen_share_exclusion(&mut self, process_name: &str) -> bool {
+        let name = Self::screen_share_app_name(process_name);
+        let apps = &mut self.screen_share.excluded_apps;
+        if name.is_empty()
+            || apps.len() >= MAX_SCREEN_SHARE_EXCLUSIONS
+            || apps.iter().any(|app| ordinal_ignore_case_eq(app, &name))
+        {
+            return false;
+        }
+        apps.push(name);
+        apps.sort_by(|left, right| ordinal_ignore_case_cmp(left, right));
+        true
+    }
+
+    /// Removes an app from the screen-share exclusion list (case-insensitive).
+    pub fn remove_screen_share_exclusion(&mut self, process_name: &str) -> bool {
+        let name = Self::screen_share_app_name(process_name);
+        let apps = &mut self.screen_share.excluded_apps;
+        let before = apps.len();
+        apps.retain(|app| !ordinal_ignore_case_eq(app, &name));
+        apps.len() != before
     }
 
     /// Adds the rule typed into the process box, if the box is not blank.
@@ -254,6 +306,57 @@ mod tests {
         draft.apply(&mut applied, 2);
         assert_eq!(applied.wave_link.hud_monitor, 2);
         assert_eq!(applied.wave_link.hud_opacity, 0.86);
+    }
+
+    #[test]
+    fn screen_share_settings_round_trip_through_the_draft() {
+        let mut settings = base_settings();
+        settings.screen_share.exclude_wave_link = true;
+        settings.screen_share.excluded_apps = vec!["obs64".to_owned()];
+        let mut draft = SettingsDraft::new(&settings);
+        assert_eq!(draft.screen_share, settings.screen_share);
+
+        draft.screen_share.exclude_wave_link = false;
+        assert!(draft.add_screen_share_exclusion("C:\\Games\\Spotify.EXE"));
+        assert!(!draft.add_screen_share_exclusion("spotify"));
+        assert!(!draft.add_screen_share_exclusion("  .exe "));
+        assert!(draft.remove_screen_share_exclusion("OBS64.exe"));
+        assert!(!draft.remove_screen_share_exclusion("obs64"));
+
+        let mut applied = settings.clone();
+        draft.apply(&mut applied, 1);
+        assert!(!applied.screen_share.exclude_wave_link);
+        assert_eq!(applied.screen_share.excluded_apps, ["Spotify"]);
+    }
+
+    #[test]
+    fn screen_share_exclusions_stay_sorted_and_capped() {
+        let mut draft = SettingsDraft::new(&base_settings());
+        assert!(draft.add_screen_share_exclusion("zeta.exe"));
+        assert!(draft.add_screen_share_exclusion("Alpha"));
+        assert!(draft.add_screen_share_exclusion("beta"));
+        assert_eq!(draft.screen_share.excluded_apps, ["Alpha", "beta", "zeta"]);
+
+        for index in draft.screen_share.excluded_apps.len()..MAX_SCREEN_SHARE_EXCLUSIONS {
+            assert!(draft.add_screen_share_exclusion(&format!("app{index:02}")));
+        }
+        assert!(!draft.add_screen_share_exclusion("one-too-many"));
+        assert_eq!(
+            draft.screen_share.excluded_apps.len(),
+            MAX_SCREEN_SHARE_EXCLUSIONS
+        );
+    }
+
+    #[test]
+    fn screen_share_app_name_strips_paths_and_the_exe_suffix() {
+        assert_eq!(SettingsDraft::screen_share_app_name("obs64.exe"), "obs64");
+        assert_eq!(
+            SettingsDraft::screen_share_app_name(" C:/x/App.EXE "),
+            "App"
+        );
+        assert_eq!(SettingsDraft::screen_share_app_name("game"), "game");
+        assert_eq!(SettingsDraft::screen_share_app_name("é.exe"), "é");
+        assert_eq!(SettingsDraft::screen_share_app_name("ab"), "ab");
     }
 
     #[test]

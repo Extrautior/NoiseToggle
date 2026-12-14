@@ -169,10 +169,45 @@ impl Drop for WindowLifetime {
 /// rule. Cancellation, an empty list, or a failed dialog creation all return
 /// `None`.
 pub fn pick_process(owner: HWND, processes: &[(String, String)]) -> Option<GameRule> {
-    unsafe { show(owner, processes) }
+    pick_process_with_text(owner, processes, &PickerText::APP_RULE)
 }
 
-unsafe fn show(owner: HWND, processes: &[(String, String)]) -> Option<GameRule> {
+/// Window caption, heading and one-line explanation of the running-app picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PickerText {
+    pub caption: &'static str,
+    pub heading: &'static str,
+    pub subtitle: &'static str,
+}
+
+impl PickerText {
+    /// The App rules "Add running app" picker.
+    pub const APP_RULE: Self = Self {
+        caption: "Add running app",
+        heading: "Select a running game or app",
+        subtitle: "Choose a process to save as an app rule.",
+    };
+
+    /// Settings > Integrations > Discord screen share.
+    pub const SCREEN_SHARE_EXCLUSION: Self = Self {
+        caption: "Exclude app from screen share",
+        heading: "Select a running app",
+        subtitle: "Its audio is left out of Discord screen share.",
+    };
+}
+
+/// The running-process picker with caller-supplied wording. The selected
+/// process is returned as a default rule; callers that only need the name
+/// read `process_name`.
+pub fn pick_process_with_text(
+    owner: HWND,
+    processes: &[(String, String)],
+    text: &PickerText,
+) -> Option<GameRule> {
+    unsafe { show(owner, processes, text) }
+}
+
+unsafe fn show(owner: HWND, processes: &[(String, String)], text: &PickerText) -> Option<GameRule> {
     let instance: HINSTANCE = unsafe { GetModuleHandleW(None) }.ok()?.into();
     let icon = AppIcon::load(include_bytes!("../../../assets/noisetoggle.ico"));
     let class_name = format!(
@@ -180,7 +215,7 @@ unsafe fn show(owner: HWND, processes: &[(String, String)]) -> Option<GameRule> 
         CLASS_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     );
     let class_name = wide(&class_name);
-    let caption = wide("Add running app");
+    let caption = wide(text.caption);
 
     let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     let ex_style = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
@@ -227,7 +262,9 @@ unsafe fn show(owner: HWND, processes: &[(String, String)]) -> Option<GameRule> 
     let mut state: Option<Box<State>>;
     let owner_lifetime = unsafe { OwnerLifetime::disable(owner) };
     let window = WindowLifetime { hwnd };
-    state = Some(Box::new(unsafe { build(hwnd, instance, processes, icon)? }));
+    state = Some(Box::new(unsafe {
+        build(hwnd, instance, processes, icon, text)?
+    }));
     let state_pointer = state
         .as_mut()
         .map_or(std::ptr::null_mut(), |state| &mut **state);
@@ -284,6 +321,7 @@ unsafe fn build(
     instance: HINSTANCE,
     processes: &[(String, String)],
     icon: AppIcon,
+    text: &PickerText,
 ) -> Option<State> {
     let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
     let fonts = [unsafe { create_font(dpi, 11.25, FW_BOLD) }, unsafe {
@@ -324,7 +362,7 @@ unsafe fn build(
             hwnd,
             instance,
             w!("STATIC"),
-            "Select a running game or app",
+            text.heading,
             scaled_rect(20, 14, 380, 24, dpi),
             HEADING_ID,
             state.fonts[0],
@@ -336,7 +374,7 @@ unsafe fn build(
             hwnd,
             instance,
             w!("STATIC"),
-            "Choose a process to save as an app rule.",
+            text.subtitle,
             scaled_rect(20, 41, 380, 20, dpi),
             SUBTITLE_ID,
             state.fonts[1],

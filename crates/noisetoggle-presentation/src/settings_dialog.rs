@@ -1058,6 +1058,7 @@ fn read_draft(state: &State) -> Result<SettingsDraft, String> {
     state.general.read(&mut next)?;
     state.apps.read(&mut next)?;
     state.wave.read(&mut next)?;
+    state.integrations_page.read(&mut next)?;
     Ok(next)
 }
 
@@ -1110,6 +1111,7 @@ fn settings_equal(left: &SettingsDraft, right: &SettingsDraft) -> bool {
         && left.auto_switch_for_games == right.auto_switch_for_games
         && left.rules == right.rules
         && left.wave_link == right.wave_link
+        && left.screen_share == right.screen_share
 }
 
 fn request_apply(state: &mut State) {
@@ -1672,6 +1674,9 @@ unsafe fn handle_command(hwnd: HWND, state: &mut State, id: u16, code: u16) {
             } = state;
             apps.on_command(id, code, hwnd, draft, actions.as_ref());
         }
+        if state.selected == 3 {
+            state.integrations_page.on_notify(id, code);
+        }
         state.updates.on_command(id, code);
         sync_apply_enabled(state);
         return;
@@ -1726,8 +1731,18 @@ unsafe fn handle_command(hwnd: HWND, state: &mut State, id: u16, code: u16) {
                 return;
             }
             // Integrations maintenance runs immediately and never touches the
-            // draft, so Cancel cannot undo it.
-            if state.integrations_page.on_command(id, hwnd) {
+            // draft, so Cancel cannot undo it. The screen share list buttons
+            // edit the draft like the App rules list.
+            let handled = {
+                let State {
+                    integrations_page,
+                    draft,
+                    actions,
+                    ..
+                } = state;
+                integrations_page.on_command(id, hwnd, draft, actions.as_ref())
+            };
+            if handled {
                 sync_apply_enabled(state);
                 return;
             }
@@ -2165,7 +2180,7 @@ unsafe fn build_state(
     for button in wave.hover_targets() {
         unsafe { track_hover(button, hwnd) };
     }
-    let integrations_page = IntegrationsPage::new(pages[3], Rc::clone(&integrations));
+    let integrations_page = IntegrationsPage::new(pages[3], Rc::clone(&integrations), &draft);
     let updates_page = UpdatesPage::new(pages[4], Rc::clone(&updates));
 
     let header_title = unsafe {

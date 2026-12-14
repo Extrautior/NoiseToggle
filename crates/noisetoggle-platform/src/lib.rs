@@ -54,3 +54,6 @@ pub mod startup;
 
 #[cfg(windows)]
 pub mod volume_flyout;
+
+#[cfg(windows)]
+pub mod stream_audio_router;

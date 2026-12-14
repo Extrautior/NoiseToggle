@@ -28,6 +28,7 @@ use noisetoggle_presentation::settings_integrations::{
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, GetBkColor};
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_CLICK, EnumChildWindows, EnumWindows, GetClassNameW, GetDlgCtrlID, GetSystemMetrics,
     GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
@@ -55,6 +56,9 @@ const ID_RULE_LIST: i32 = 2102;
 const ID_ADD_RUNNING: usize = 2104;
 const ID_WAVE_TOGGLE: i32 = 1001;
 const ID_INTEGRATION_INSTALL_DISCORD: i32 = 7101;
+const ID_SCREEN_SHARE_EXCLUDE_WAVE_LINK: usize = 7111;
+const ID_SCREEN_SHARE_ADD: usize = 7113;
+const ID_SCREEN_SHARE_REMOVE: usize = 7114;
 
 const DIALOG_TITLE: &str = "NoiseToggle Settings";
 const DIALOG_CLASS_PREFIX: &str = "NoiseToggle.SettingsForm.";
@@ -142,6 +146,12 @@ fn describe_difference(actual: &AppSettings, expected: &AppSettings) -> Option<S
         return Some(format!(
             "wave_link actual {:?}, expected {:?}",
             actual.wave_link, expected.wave_link
+        ));
+    }
+    if actual.screen_share != expected.screen_share {
+        return Some(format!(
+            "screen_share actual {:?}, expected {:?}",
+            actual.screen_share, expected.screen_share
         ));
     }
     None
@@ -338,6 +348,8 @@ fn private_desktop_settings_navigation_apply_cancel_smoke() {
     let mut draft = SettingsDraft::new(&original);
     draft.hotkey = EDITED_HOTKEY.to_owned();
     draft.add_or_update(picked_rule());
+    draft.screen_share.exclude_wave_link = false;
+    draft.add_screen_share_exclusion(&picked_rule().process_name);
     draft.apply(
         &mut expected,
         unsafe { GetSystemMetrics(SM_CMONITORS) }.max(1),
@@ -657,6 +669,17 @@ fn drive_apply(dialog: HWND, apply_rx: &Receiver<String>) -> Result<(), String> 
     )?;
     // Maintenance runs immediately and must not submit a settings draft.
     click_button(dialog, ID_INTEGRATION_INSTALL_DISCORD as usize)?;
+    // The Discord screen share card edits the draft: switch Wave Link
+    // exclusion off, add the picked app, remove it again (Remove must then be
+    // disabled) and add it back. Apply below must carry both values.
+    expect_enabled(dialog, ID_SCREEN_SHARE_REMOVE, false, "nothing selected")?;
+    click_button(dialog, ID_SCREEN_SHARE_EXCLUDE_WAVE_LINK)?;
+    click_button(dialog, ID_SCREEN_SHARE_ADD)?;
+    expect_enabled(dialog, ID_SCREEN_SHARE_REMOVE, true, "the added app")?;
+    expect_enabled(dialog, ID_APPLY, true, "the screen share edit")?;
+    click_button(dialog, ID_SCREEN_SHARE_REMOVE)?;
+    expect_enabled(dialog, ID_SCREEN_SHARE_REMOVE, false, "an emptied list")?;
+    click_button(dialog, ID_SCREEN_SHARE_ADD)?;
 
     send_command(dialog, ID_NAV_GENERAL);
     expect_visible(
@@ -746,6 +769,19 @@ fn click_button(dialog: HWND, id: usize) -> Result<(), String> {
         SendMessageW(button, BM_CLICK, None, None);
     }
     Ok(())
+}
+
+fn expect_enabled(dialog: HWND, id: usize, expected: bool, context: &str) -> Result<(), String> {
+    let control = find_child(dialog, id as i32)
+        .ok_or_else(|| format!("{context}: control {id} is missing"))?;
+    let enabled = unsafe { IsWindowEnabled(control) }.as_bool();
+    if enabled == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "{context}: control {id} enabled={enabled}, expected {expected}"
+        ))
+    }
 }
 
 fn send_command(dialog: HWND, id: usize) {
