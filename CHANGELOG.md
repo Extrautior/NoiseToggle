@@ -2,6 +2,16 @@
 
 All notable changes to NoiseToggle are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.4] - 2026-12-14
+
+### Fixed
+
+- Discord screen-share audio no longer crackles or pops while a game is running. The routing audio now runs as a real-time ("Pro Audio") task and is paced by the audio device. Opening and closing apps' audio happens on a separate thread, so a game or launcher starting mid-share no longer interrupts the sound.
+- Each app's audio is kept in step with the carrier output's clock (an inaudible speed correction of at most 0.3%), so small clock differences between devices such as a USB headset and the onboard output no longer cause periodic pops.
+- Loud apps that add up past full volume are turned down smoothly by a limiter instead of being clipped.
+- An app's audio stays in the share until the app closes or you exclude it, even if Windows briefly stops listing it, and an app whose audio could not be opened is retried after 2 seconds instead of 10.
+- Process-tree checks ignore reused process IDs, so an unrelated new process can no longer cause an app's audio to be dropped or captured twice.
+
 ## [1.0.3] - 2026-12-14
 
 ### Added
